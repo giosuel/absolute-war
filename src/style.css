@@ -1,0 +1,125 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0a1226;
+  overscroll-behavior: none;
+}
+
+#game {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.count {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 12px;
+  border-radius: 999px;
+  font-weight: 900;
+  font-size: clamp(18px, 2.4vh, 30px);
+  color: #fff;
+  white-space: nowrap;
+  text-shadow: 0 2px 3px rgb(0 0 0 / 0.6);
+}
+
+.count.squad {
+  background: linear-gradient(#1aa6d6, #0b6f9c);
+  box-shadow: 0 0 16px rgb(70 220 255 / 0.6);
+}
+
+.count.horde {
+  background: linear-gradient(#d6283d, #8e1323);
+  box-shadow: 0 0 16px rgb(255 60 70 / 0.5);
+}
+
+.panel {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  right: 10px;
+  pointer-events: auto;
+  color: #d8e6ff;
+  font-size: 13px;
+  text-align: right;
+}
+
+.panel .toggle {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgb(120 180 255 / 0.3);
+  background: rgb(10 20 40 / 0.7);
+  color: #bfe6ff;
+  font-size: 18px;
+}
+
+.panel .body {
+  display: none;
+  margin-top: 6px;
+  padding: 10px 12px;
+  width: 230px;
+  text-align: left;
+  border-radius: 12px;
+  border: 1px solid rgb(120 180 255 / 0.25);
+  background: rgb(8 14 30 / 0.85);
+  backdrop-filter: blur(6px);
+}
+
+.panel.open .body {
+  display: grid;
+  gap: 8px;
+}
+
+.panel .stats {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #7fe9ff;
+}
+
+.panel label {
+  display: grid;
+  gap: 2px;
+}
+
+.panel label.check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.panel output {
+  float: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel .row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.panel .row button {
+  flex: 1;
+  padding: 4px 0;
+  border-radius: 6px;
+  border: 1px solid rgb(120 180 255 / 0.3);
+  background: rgb(20 40 70 / 0.8);
+  color: #d8e6ff;
+}
