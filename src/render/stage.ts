@@ -10,7 +10,8 @@ import { Effects } from './effects';
 import { GatePairView } from './gates';
 import { BarrelView, MinesView, TurretView, WallView, type ObjectView } from './objects';
 import type { Renderer } from './renderer';
-import { trooperGeometry, trooperMaterial, UNIFORMS } from './soldiers';
+import { UNIFORMS } from './soldiers';
+import { troops } from './vat';
 import { MAP_BUILDERS } from './maps';
 import type { MapScene } from './maps/types';
 import { buildBoss } from './bosses';
@@ -45,8 +46,8 @@ function sideOf(a: { x0: number; x1: number; inverted?: boolean } | undefined, c
 export class Stage {
   private group = new THREE.Group();
   private map: MapScene | null = null;
-  private geo = trooperGeometry();
-  private squadMat = trooperMaterial(UNIFORMS[0]);
+  private enemyLook = troops().enemy;
+  private squadMat = troops().squad.material(UNIFORMS[0]);
   private enemyMat: THREE.Material | null = null;
   readonly squad: Crowd;
   private bolts = new Bullets(MAX_UNITS, '#9feeff');
@@ -70,7 +71,7 @@ export class Stage {
     private hud: HTMLElement,
     public options: StageOptions,
   ) {
-    this.squad = new Crowd(this.geo, this.squadMat, MAX_UNITS, B.SQUAD_MAX_WIDTH, -1);
+    this.squad = new Crowd(troops().squad.geometry, this.squadMat, MAX_UNITS, B.SQUAD_MAX_WIDTH, -1);
     this.muzzles.add(this.bolts.mesh);
     this.group.add(this.squad.group, this.muzzles, this.decals.mesh, this.effects.mesh);
     renderer.scene.add(this.group);
@@ -81,9 +82,13 @@ export class Stage {
     this.map = MAP_BUILDERS[level.map]();
     this.renderer.applyMap(this.map);
     this.renderer.scene.add(this.map.group);
-    this.enemyMat = trooperMaterial({ cloth: '#2a2626', ...this.map.enemy });
+    // The soldier models may have arrived since the last level.
+    const look = troops();
+    this.enemyLook = look.enemy;
+    this.enemyMat = look.enemy.material({ cloth: '#2a2626', ...this.map.enemy });
     this.squadMat.dispose();
-    this.squadMat = trooperMaterial(UNIFORMS[level.map] ?? UNIFORMS[0]);
+    this.squadMat = look.squad.material(UNIFORMS[level.map] ?? UNIFORMS[0]);
+    this.squad.setGeometry(look.squad.geometry, look.squad.far);
     this.squad.mesh.material = this.squadMat;
     this.pool = [];
     this.squad.clear();
@@ -277,7 +282,8 @@ export class Stage {
   }
 
   private newEnemyCrowd(): Crowd {
-    const c = new Crowd(this.geo, this.enemyMat!, MAX_UNITS, 13, 1);
+    const c = new Crowd(this.enemyLook.geometry, this.enemyMat!, MAX_UNITS, 13, 1);
+    c.setGeometry(this.enemyLook.geometry, this.enemyLook.far);
     this.group.add(c.group);
     return c;
   }

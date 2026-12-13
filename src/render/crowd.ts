@@ -21,6 +21,8 @@ const MIN_SPACING = 0.44;
 const MAX_DEPTH = 18;
 /** Up to this many soldiers, one is drawn per soldier; past it, the drawn crowd grows slower. */
 const EXACT = 120;
+/** Crowds drawing more soldiers than this use the coarse geometry; they're small on screen then. */
+const FAR_FROM = 220;
 
 /** How many soldiers to draw for a true count of n: exact when small, sublinear when huge. */
 export function drawnCount(n: number): number {
@@ -36,6 +38,8 @@ export class Crowd {
   readonly group = new THREE.Group();
   readonly mesh: THREE.InstancedMesh;
   private shadow: THREE.Mesh;
+  private near: THREE.BufferGeometry;
+  private far: THREE.BufferGeometry;
 
   // Per soldier: position, velocity, own idea of the squad's x, spot, scale and dying progress.
   private px: Float32Array;
@@ -62,6 +66,7 @@ export class Crowd {
     public maxWidth: number,
     facing: 1 | -1,
   ) {
+    this.near = this.far = geometry;
     this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     // Instances spread far beyond the base geometry's bounds, so culling per mesh would be wrong.
@@ -89,6 +94,13 @@ export class Crowd {
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.position.y = 0.02;
     this.group.add(this.shadow, this.mesh);
+  }
+
+  /** Sets the soldier's geometry, and a coarser one (same material) for big crowds. */
+  setGeometry(near: THREE.BufferGeometry, far = near): void {
+    this.near = near;
+    this.far = far;
+    this.mesh.geometry = this.alive > FAR_FROM ? far : near;
   }
 
   /**
@@ -119,6 +131,9 @@ export class Crowd {
     }
     this.alive = target;
     this.used = Math.max(this.used, target);
+    // With a little hysteresis, so a crowd hovering at the threshold doesn't flicker.
+    if (target > FAR_FROM * 1.1) this.mesh.geometry = this.far;
+    else if (target < FAR_FROM * 0.9) this.mesh.geometry = this.near;
     this.layout();
   }
 

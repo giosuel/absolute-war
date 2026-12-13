@@ -10,6 +10,7 @@ import { Input } from './core/input';
 import { Renderer } from './render/renderer';
 import { Stage } from './render/stage';
 import { clock } from './render/soldiers';
+import { loadTroops } from './render/vat';
 import { MAP_NAMES } from './render/maps';
 import { load, store, type Save } from './app/save';
 import { Sound } from './app/audio';
@@ -454,9 +455,12 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 applySettings();
+show('loading', '<div class="dialog"><h2>Deploying…</h2></div>');
+requestAnimationFrame(frame);
+// The soldier models load before the first level; without them the built-in trooper runs.
+await loadTroops();
 startAttract();
 menu();
-requestAnimationFrame(frame);
 
 const params = new URLSearchParams(location.search);
 if (!save.seenIntro && !params.has('nointro')) {
