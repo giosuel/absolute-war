@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { format } from '../core/num';
 import { rng } from '../core/rng';
 import type { Input } from '../core/input';
-import { apply, type Op } from '../game/ops';
+import { apply } from '../game/ops';
 import { Bullets } from '../render/bullets';
 import { Crowd } from '../render/crowd';
 import { GatePair, GatePanel } from '../render/gates';
@@ -57,6 +57,8 @@ export class Demo {
   private runStart = 0;
   private best = 0;
   private gatePassed = false;
+  /** `?autopilot` in the URL: steer to the better gate by itself, to check a run is beatable. */
+  private autopilot = new URLSearchParams(location.search).has('autopilot');
 
   constructor(
     private scene: THREE.Scene,
@@ -97,6 +99,7 @@ export class Demo {
     // Steering: drag moves the squad by the dragged fraction of the lane, keys at a fixed speed.
     const half = Math.max(0, (LANE_WIDTH - this.squad.width) / 2 - 0.3);
     this.squadX += input.takeDrag() * LANE_WIDTH * 1.4 + input.keyAxis() * 12 * dt;
+    if (this.autopilot) this.steerToBetterGate(dt);
     this.squadX = THREE.MathUtils.clamp(this.squadX, -half, half);
 
     const melee = this.entities.find((e): e is HordeEntity => e.kind === 'horde' && e.z >= -0.6);
@@ -185,35 +188,54 @@ export class Demo {
       const crowd = this.hordePool.find((c) => !c.group.visible);
       if (crowd) {
         crowd.group.visible = true;
-        const count = Math.max(8, Math.round(this.squadCount * (1 + this.random() * 0.9)));
+        // Fire thins a horde by about 9 + 44% of the squad before contact, so this leaves a
+        // fight that costs a good part of the squad but can be won.
+        const count = this.share(0.7, 1.2, 8);
         this.entities.push({ kind: 'horde', z, count, crowd, label: this.makeLabel('count horde') });
         return;
       }
     }
-    let left = this.randomGate();
-    let right = this.randomGate();
-    // Never two good gates: there is always a choice to get wrong.
-    if (left.good && right.good) [left, right] = this.random() < 0.5 ? [this.badGate(), right] : [left, this.badGate()];
+    // One good gate and one bad gate per pair, sized to the squad, so there is always a way
+    // through and always a way to get it wrong. Shooting can turn a small "−" gate around.
+    const good = this.goodGate();
+    const bad = this.badGate();
+    const [left, right] = this.random() < 0.5 ? [good, bad] : [bad, good];
     const pair = new GatePair(left, right);
     this.scene.add(pair.group);
     this.entities.push({ kind: 'gate', z, pair });
+  }
+
+  private steerToBetterGate(dt: number): void {
+    const gate = this.entities
+      .filter((e): e is GateEntity => e.kind === 'gate' && e.z < 0)
+      .sort((a, b) => b.z - a.z)[0];
+    if (!gate) return;
+    const { left, right } = gate.pair;
+    const leftWins = apply(this.squadCount, left.op, left.value) >= apply(this.squadCount, right.op, right.value);
+    const target = leftWins ? -LANE_WIDTH / 4 : LANE_WIDTH / 4;
+    this.squadX += THREE.MathUtils.clamp(target - this.squadX, -12 * dt, 12 * dt);
   }
 
   private pick(lo: number, hi: number): number {
     return lo + Math.floor(this.random() * (hi - lo + 1));
   }
 
-  private randomGate(): GatePanel {
+  /** A share of the squad, at least `min`. */
+  private share(lo: number, hi: number, min: number): number {
+    return Math.max(min, Math.round(this.squadCount * (lo + this.random() * (hi - lo))));
+  }
+
+  private goodGate(): GatePanel {
     const r = this.random();
-    if (r < 0.32) return new GatePanel('-', this.pick(8, 30));
-    if (r < 0.47) return new GatePanel('x', this.pick(2, 3));
-    if (r < 0.67) return new GatePanel('/', this.pick(2, 4));
-    return new GatePanel('+', this.pick(3, 20));
+    if (r < 0.3) return new GatePanel('x', this.pick(2, 3));
+    return new GatePanel('+', this.share(0.3, 0.9, 6));
   }
 
   private badGate(): GatePanel {
-    const op: Op = this.random() < 0.6 ? '-' : '/';
-    return new GatePanel(op, op === '-' ? this.pick(10, 35) : this.pick(2, 4));
+    const r = this.random();
+    if (r < 0.3) return new GatePanel('/', this.pick(2, 3));
+    // Small ones can be shot positive before the squad reaches them; big ones can't.
+    return new GatePanel('-', this.share(0.15, 0.6, 4));
   }
 
   private remove(e: Entity): void {
