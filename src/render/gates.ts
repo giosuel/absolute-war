@@ -2,12 +2,10 @@ import * as THREE from 'three';
 import { clock } from './soldiers';
 import { LANE_HALF } from '../game/balance';
 import { panelGood, panelText, type Panel } from '../game/sim';
-import { WEAPON_KINDS } from '../game/weapons';
 import { TextLabel } from './label';
 
 const GOOD = new THREE.Color('#38c8ff');
 const BAD = new THREE.Color('#ff3b4f');
-const WEAPON = new THREE.Color('#ffc23a');
 const PANEL_H = 3.4;
 
 const fieldVertex = /* glsl */ `
@@ -71,12 +69,9 @@ export class GateView {
   }
 
   private redraw(): void {
-    const spec = this.panel.spec;
-    const weapon = spec.op === 'weapon';
     const good = panelGood(this.panel);
-    (this.field.uniforms.uColor.value as THREE.Color).copy(weapon ? WEAPON : good ? GOOD : BAD);
-    const text = weapon ? WEAPON_KINDS[spec.weapon].name.toUpperCase() : panelText(this.panel);
-    this.label.set(text, weapon ? '#fff1c9' : good ? '#e9fbff' : '#ffe3e6', weapon ? 54 : 96);
+    (this.field.uniforms.uColor.value as THREE.Color).copy(good ? GOOD : BAD);
+    this.label.set(panelText(this.panel), good ? '#e9fbff' : '#ffe3e6', 96);
   }
 
   dispose(): void {

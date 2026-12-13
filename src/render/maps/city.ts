@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { rng } from '../../core/rng';
+import { LANE_WIDTH } from '../../game/balance';
 import {
-  GEO, HALF, LENGTH, NEAR_Z, Parts, Strip, Tiles, additiveMaterial, assemble, blotches, canvasTexture, cracks, fadeDisc,
+  GEO, HALF, laneLines, LENGTH, NEAR_Z, Parts, Strip, Tiles, additiveMaterial, assemble, blotches, canvasTexture, cracks, fadeDisc,
   glowMaterial, propMaterial, range, sign, type Rand,
 } from './kit';
 import type { MapScene } from './types';
@@ -15,7 +16,7 @@ const FLOOR_H = 3.2;
 export function buildCity(): MapScene {
   const group = new THREE.Group();
 
-  const road = new Strip(roadTexture(), new THREE.MeshStandardMaterial({ roughness: 0.85 }), 14, 14);
+  const road = new Strip(roadTexture(), new THREE.MeshStandardMaterial({ roughness: 0.85 }), LANE_WIDTH, 14);
   const walkTex = walkTexture();
   const walks = [-1, 1].map((side) => new Strip(walkTex, new THREE.MeshStandardMaterial({ roughness: 0.95 }), WALK, 5, side * (HALF + WALK / 2), 0.2, WALK));
   const lot = new Strip(lotTexture(), new THREE.MeshStandardMaterial({ roughness: 1 }), 400, 24, 0, -0.02, 24);
@@ -187,7 +188,7 @@ function fire(p: Parts, r: Rand, x: number, y: number, z: number, s: number): vo
 
 function roadTexture(): THREE.CanvasTexture {
   return canvasTexture(512, 15, (g, s, r) => {
-    const px = s / 14;
+    const px = s / LANE_WIDTH;
     // Light enough under the blue moonlight that the lane, gates and red markers read clearly.
     g.fillStyle = '#5a6272';
     g.fillRect(0, 0, s, s);
@@ -199,7 +200,7 @@ function roadTexture(): THREE.CanvasTexture {
     g.fillStyle = 'rgba(220,224,230,0.55)';
     g.fillRect(0.35 * px, 0, 0.2 * px, s);
     g.fillRect(s - 0.55 * px, 0, 0.2 * px, s);
-    for (let y = 0; y < s; y += s / 2) g.fillRect(s / 2 - 0.1 * px, y + 1 * px, 0.2 * px, 3 * px);
+    laneLines(g, s, s / 2, px, 'rgba(220,224,230,0.6)');
     blotches(g, s, r, 30, ['#5a6272'], 2, 6, 0.6);
   });
 }

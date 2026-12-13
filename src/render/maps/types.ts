@@ -3,7 +3,7 @@ import type * as THREE from 'three';
 /*
  * A map's scenery: the road, the land on both sides, props, sky, fog and light. The squad stays at
  * z = 0 facing -z; the road runs from about z = +30 (behind the camera) to z = -300 (into the
- * fog). The lane is 14 wide (x = -7 … +7) and its surface is at y = 0. Everything outside the
+ * fog). The road is 18 wide (x = -9 … +9, three lanes of 6) and its surface is at y = 0. Everything outside the
  * lane is free for scenery, but nothing may stand on the lane itself.
  */
 export interface MapScene {

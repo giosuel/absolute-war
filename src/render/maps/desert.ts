@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { rng } from '../../core/rng';
+import { LANE_WIDTH } from '../../game/balance';
 import {
-  GEO, HALF, Parts, Strip, Tiles, assemble, beam, blotches, canvasTexture, cracks, propMaterial, range, sign,
+  GEO, HALF, laneLines, Parts, Strip, Tiles, assemble, beam, blotches, canvasTexture, cracks, propMaterial, range, sign,
 } from './kit';
 import type { MapScene } from './types';
 
 const PERIOD = 120;
 const POLE_GAP = 30;
-const ROAD_W = 18;
+const ROAD_W = LANE_WIDTH + 4;
 
 /** Map 1: a desert highway in the late-afternoon sun, littered with the wrecks of an earlier push. */
 export function buildDesert(): MapScene {
@@ -109,7 +110,7 @@ function wreck(p: Parts, x: number, z: number, ry: number, truck: boolean): void
 function roadTexture(): THREE.CanvasTexture {
   return canvasTexture(512, 3, (g, s, r) => {
     const px = s / ROAD_W;
-    const edge = (ROAD_W - 14) / 2;
+    const edge = (ROAD_W - LANE_WIDTH) / 2;
     // Sun-bleached asphalt: light enough that red enemies and markers stand out against it.
     g.fillStyle = '#5f5a55';
     g.fillRect(0, 0, s, s);
@@ -126,12 +127,11 @@ function roadTexture(): THREE.CanvasTexture {
       g.fillRect(dir > 0 ? 0 : s - edge * px * 1.3, 0, edge * px * 1.3, s);
     }
     blotches(g, s, r, 30, ['#bf9a6c'], 6, 22, 0.25);
-    // Faded white edge lines and the yellow centre dashes (two per repeat).
+    // Faded white edge lines and yellow dashes between the lanes (two per repeat).
     g.fillStyle = 'rgba(225,220,205,0.55)';
     g.fillRect(edge * px + 0.4 * px, 0, 0.25 * px, s);
     g.fillRect(s - edge * px - 0.65 * px, 0, 0.25 * px, s);
-    g.fillStyle = 'rgba(222,178,60,0.7)';
-    for (let y = 0; y < s; y += s / 2) g.fillRect(s / 2 - 0.13 * px, y + 0.5 * px, 0.26 * px, 3 * px);
+    laneLines(g, s, s / 2, px, 'rgba(222,178,60,0.75)', 0.26);
     blotches(g, s, r, 40, ['#5f5a55'], 2, 5, 0.4);
   });
 }

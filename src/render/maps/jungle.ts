@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { rng } from '../../core/rng';
+import { LANE_WIDTH } from '../../game/balance';
 import {
-  GEO, HALF, Parts, Strip, Tiles, assemble, blotches, canvasTexture, propMaterial, range, sign,
+  GEO, HALF, laneLines, Parts, Strip, Tiles, assemble, blotches, canvasTexture, propMaterial, range, sign,
 } from './kit';
 import type { MapScene } from './types';
 
@@ -14,7 +15,7 @@ const BANK = 21;
 export function buildJungle(): MapScene {
   const group = new THREE.Group();
 
-  const deck = new Strip(plankTexture(), new THREE.MeshStandardMaterial({ roughness: 0.9 }), 15, 8);
+  const deck = new Strip(plankTexture(), new THREE.MeshStandardMaterial({ roughness: 0.9 }), LANE_WIDTH + 1, 8);
   const waterTex = waterTexture();
   const water = new Strip(waterTex, new THREE.MeshStandardMaterial({ color: '#b0b090', roughness: 0.4, metalness: 0.1 }), BANK * 2 + 20, 24, 0, WATER_Y, 24);
   const floorTex = floorTexture();
@@ -186,6 +187,8 @@ function plankTexture(): THREE.CanvasTexture {
     // Mud carried onto the deck, and moss along the edges.
     blotches(g, s, r, 50, ['#5a4a32', '#6a5a3c'], 8, 30, 0.3);
     blotches(g, s, r, 40, ['#4a6a30'], 4, 14, 0.4);
+    // Painted lane marks between the three lanes.
+    laneLines(g, s, s / 2, s / (LANE_WIDTH + 1), 'rgba(226,214,180,0.6)', 0.22, 1.6, 4);
   });
 }
 

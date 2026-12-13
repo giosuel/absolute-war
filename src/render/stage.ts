@@ -8,7 +8,7 @@ import { Crowd } from './crowd';
 import { ADDS, DANGER, Decals, SAFE, type Decal } from './decals';
 import { Effects } from './effects';
 import { GatePairView } from './gates';
-import { BarrelView, CrateView, LockView, MinesView, TurretView, type ObjectView } from './objects';
+import { BarrelView, MinesView, TurretView, WallView, type ObjectView } from './objects';
 import type { Renderer } from './renderer';
 import { trooperGeometry, trooperMaterial, UNIFORMS } from './soldiers';
 import { MAP_BUILDERS } from './maps';
@@ -140,7 +140,11 @@ export class Stage {
         this.effects.strike(Math.max(e.x0, -B.LANE_HALF), Math.min(e.x1, B.LANE_HALF), 1, '#ffb070');
         break;
       case 'opened':
-        this.effects.burst(e.x, 1.5, -(e.d - g.dist), 30, '#ffc23a', 8, 0.3);
+        if (e.what === 'wall') {
+          // The wall shatters: shards across its whole lane.
+          const z = -(e.d - g.dist);
+          for (let k = -2; k <= 2; k++) this.effects.burst(e.x + k * 1.1, 1.8, z, 14, k % 2 ? '#ffc23a' : '#9feeff', 9, 0.3);
+        } else this.effects.burst(e.x, 1.5, -(e.d - g.dist), 30, '#ffc23a', 8, 0.3);
         break;
       case 'boss':
         if (e.what === 'appear' && g.boss) {
@@ -196,12 +200,17 @@ export class Stage {
   }
 
   private syncObjects(g: GameState, dt: number): void {
+    // Only the stream group closest ahead shows its count: a column of badges is just noise.
+    let lead: RObject | null = null;
+    for (const o of g.objects) {
+      if (o.kind === 'horde' && o.speed > 0 && !o.done && o.count >= 1 && o.d >= g.dist - 1 && (!lead || o.d < lead.d)) lead = o;
+    }
     for (const o of g.objects) {
       const z = -(o.d - g.dist);
       const far = o.kind === 'mines' ? z - o.length : z;
       const inView = z > -VIEW_AHEAD && far < VIEW_BEHIND;
       if (o.kind === 'horde') {
-        this.syncHorde(o, z, inView && o.count >= 1, (o.x0 + o.x1) / 2, o.x1 - o.x0, dt);
+        this.syncHorde(o, z, inView && o.count >= 1, (o.x0 + o.x1) / 2, o.x1 - o.x0, dt, o.speed === 0 || o === lead || o === g.melee);
         continue;
       }
       if (o.kind === 'artillery') continue;
@@ -232,10 +241,8 @@ export class Stage {
         return new GatePairView(o.left, o.right);
       case 'barrel':
         return new BarrelView(o);
-      case 'lock':
-        return new LockView(o);
-      case 'crate':
-        return new CrateView(o);
+      case 'wall':
+        return new WallView(o);
       case 'mines':
         return new MinesView(o);
       case 'turret':
@@ -245,7 +252,7 @@ export class Stage {
     }
   }
 
-  private syncHorde(key: RHorde | Adds, z: number, show: boolean, cx: number, width: number, dt: number): void {
+  private syncHorde(key: RHorde | Adds, z: number, show: boolean, cx: number, width: number, dt: number, labelled = true): void {
     let c = this.hordes.get(key);
     if (!show) {
       if (c) {
@@ -265,7 +272,8 @@ export class Stage {
     c.group.position.set(0, 0, z);
     c.show(key.count, this.options.unitCap, cx, 0);
     c.update(dt, cx);
-    this.label(key, 'count horde', new THREE.Vector3(cx, 2.7, z - Math.min(c.depth, 8) / 2), format(key.count));
+    if (labelled) this.label(key, 'count horde', new THREE.Vector3(cx, 2.7, z - Math.min(c.depth, 8) / 2), format(key.count));
+    else this.unlabel(key);
   }
 
   private newEnemyCrowd(): Crowd {
