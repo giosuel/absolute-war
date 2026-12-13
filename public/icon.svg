@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#2a2116"/>
+  <path d="M176 512 L236 150 L276 150 L336 512 Z" fill="#3b3a36"/>
+  <path d="M252 180 L260 180 L262 512 L250 512 Z" fill="#f2b630" opacity="0.8"/>
+  <g fill="#59e0ff">
+    <rect x="96" y="96" width="140" height="100" rx="10" opacity="0.9"/>
+    <rect x="276" y="96" width="140" height="100" rx="10" fill="#ff4a4a" opacity="0.9"/>
+  </g>
+  <text x="166" y="168" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="64" text-anchor="middle" fill="#fff">×2</text>
+  <text x="346" y="168" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="64" text-anchor="middle" fill="#fff">−9</text>
+  <g fill="#d8d3c0">
+    <circle cx="226" cy="330" r="20"/><circle cx="286" cy="330" r="20"/><circle cx="256" cy="372" r="20"/>
+    <circle cx="196" cy="384" r="20"/><circle cx="316" cy="384" r="20"/><circle cx="226" cy="420" r="20"/><circle cx="286" cy="420" r="20"/>
+  </g>
+</svg>
