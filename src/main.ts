@@ -370,9 +370,6 @@ function handle(e: GameEvent): void {
       sound.hit();
       buzz(25);
       break;
-    case 'reward':
-      toast(e.text, 'good');
-      break;
     case 'boss':
       if (e.what === 'appear') {
         sound.boss();

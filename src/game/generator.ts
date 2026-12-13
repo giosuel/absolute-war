@@ -1,10 +1,11 @@
 import * as B from './balance';
 import { bossFor } from './bosses';
 import { play } from './bot';
-import type { GateSpec, Level, LevelObject, Mode, PanelSpec } from './level';
+import type { GateSpec, Level, LevelObject, Mode, Reward } from './level';
 import { apply } from './ops';
 import { rng } from '../core/rng';
 import { hitRate, type WeaponKind } from './weapons';
+import { laneRange } from './sim';
 
 /*
  * Seeded level generator. Level N of a mode is the same on every device. Obstacles are sized
@@ -38,6 +39,8 @@ interface Ctx {
   est: number;
   length: number;
   objects: LevelObject[];
+  /** Where the gate pairs are. */
+  gates: number[];
 }
 
 const between = (c: Ctx, lo: number, hi: number) => lo + c.r() * (hi - lo);
@@ -64,38 +67,59 @@ function tierAt(c: Ctx, d: number): number {
 }
 
 function addGates(c: Ctx, d: number): void {
-  let good: PanelSpec = goodGate(c);
-  if (c.D >= 5 && c.r() < 0.12) good = { op: 'weapon', weapon: WEAPONS[int(c, 0, 2)] };
+  const good = goodGate(c);
   const bad = badGate(c);
   const [left, right] = c.r() < 0.5 ? [good, bad] : [bad, good];
   c.objects.push({ kind: 'gates', d, left, right });
-  if (good.op !== 'weapon') c.est = Math.max(3, apply(c.est, good.op, good.value));
+  c.gates.push(d);
+  c.est = Math.max(3, apply(c.est, good.op, good.value));
 }
 
-function addHorde(c: Ctx, d: number, scale = 1): void {
-  const count = share(c, (0.55 + 0.35 * c.hard) * scale, (0.95 + 0.45 * c.hard) * scale, 4);
-  const full = c.r() < 0.6;
-  const s = side(c);
-  const [x0, x1] = full ? [-B.LANE_HALF, B.LANE_HALF] : s < 0 ? [-B.LANE_HALF, 0.5] : [-0.5, B.LANE_HALF];
-  c.objects.push({ kind: 'horde', d, count, x0, x1 });
+/** A full-width wave that waits on the road: it can't be dodged, only thinned. */
+function addWave(c: Ctx, d: number, scale = 1): void {
+  const count = share(c, (0.45 + 0.3 * c.hard) * scale, (0.8 + 0.4 * c.hard) * scale, 4);
+  c.objects.push({ kind: 'horde', d, count, x0: -B.LANE_HALF, x1: B.LANE_HALF });
   // Fire thins it by about a third of the squad's size before contact.
   c.est = Math.max(c.est * 0.25, c.est - Math.max(0, count - 0.35 * c.est));
 }
 
+/** Volleys the squad can put into something during the approach at typical skill. */
+function approachHits(c: Ctx, d: number): number {
+  return hitRate({ kind: 'rifle', tier: tierAt(c, d) }) * (B.FIRE_RANGE / B.RUN_SPEED) * B.TYPICAL_SKILL;
+}
+
+function reward(c: Ctx): Reward {
+  const roll = c.r();
+  if (roll < 0.35) return { kind: 'tier' };
+  if (roll < 0.55 && c.D >= 3) return { kind: 'weapon', weapon: WEAPONS[int(c, 0, 2)] };
+  if (roll < 0.8) return { kind: 'add', value: share(c, 0.3, 0.7, 3) };
+  return { kind: 'mul', value: c.D >= 20 && c.r() < 0.25 ? 3 : 2 };
+}
+
+function addWall(c: Ctx, d: number, s: -1 | 1): void {
+  const easy = c.D <= 3 ? 0.75 : 1;
+  const hits = Math.max(4, Math.round(approachHits(c, d) * between(c, 0.4, 0.85) * easy));
+  const r = reward(c);
+  c.objects.push({ kind: 'wall', d, side: s, hits, reward: r });
+  // Walls are optional: count about half of what they give.
+  if (r.kind === 'add') c.est += r.value * 0.5;
+  else if (r.kind === 'mul') c.est *= 1 + (r.value - 1) * 0.5;
+  else c.est *= 1.1;
+}
+
 function addObject(c: Ctx, d: number, index: number): number {
   const weights: [string, number][] = [
-    ['gates', 4],
-    ['horde', index >= 2 ? 2 : 0],
-    ['barrel', c.D >= 3 ? 1 : 0],
-    ['crate', c.D >= 4 ? 0.7 : 0],
-    ['lock', c.D >= 6 ? 0.8 : 0],
-    ['mines', c.D >= 10 ? 0.8 : 0],
-    ['turret', c.D >= 14 ? 0.7 : 0],
-    ['artillery', c.D >= 18 ? 0.8 : 0],
+    ['wall', 4],
+    ['gates', index >= 1 ? 1 : 0],
+    ['wave', c.D >= 4 && index >= 2 ? 0.8 : 0],
+    ['barrel', c.D >= 3 ? 0.9 : 0],
+    ['mines', c.D >= 6 ? 0.9 : 0],
+    ['turret', c.D >= 10 ? 0.7 : 0],
+    ['artillery', c.D >= 14 ? 0.8 : 0],
   ];
   const total = weights.reduce((a, [, w]) => a + w, 0);
   let pick = c.r() * total;
-  let kind = 'gates';
+  let kind = 'wall';
   for (const [k, w] of weights) {
     pick -= w;
     if (pick <= 0) {
@@ -103,40 +127,31 @@ function addObject(c: Ctx, d: number, index: number): number {
       break;
     }
   }
-  const approach = (B.FIRE_RANGE / B.RUN_SPEED) * B.TYPICAL_SKILL;
   switch (kind) {
+    case 'wall':
+      // Sometimes a wall in each side lane: pick one.
+      if (c.r() < 0.35) {
+        addWall(c, d, -1);
+        addWall(c, d, 1);
+      } else addWall(c, d, side(c));
+      return d;
     case 'gates':
       addGates(c, d);
       return d;
-    case 'horde':
-      addHorde(c, d);
+    case 'wave':
+      addWave(c, d);
       return d;
-    case 'barrel': {
-      // A barrel guarding a horde: shoot it and the horde behind it shrinks.
-      const x = between(c, -5, 5);
-      c.objects.push({ kind: 'barrel', d, x, hits: int(c, 5, 9) });
-      addHorde(c, d + 8, 1.15);
-      return d + 8;
-    }
-    case 'crate':
-      c.objects.push({ kind: 'crate', d, x: between(c, -5, 5), hits: int(c, 8, 14), weapon: WEAPONS[int(c, 0, 2)] });
+    case 'barrel':
+      // In the middle lane: shoot it and the stream behind it goes up with it.
+      c.objects.push({ kind: 'barrel', d, x: between(c, -1.5, 1.5), hits: int(c, 5, 9) });
       return d;
-    case 'lock': {
-      const s = side(c);
-      const [x0, x1] = s < 0 ? [-B.LANE_HALF, -1] : [1, B.LANE_HALF];
-      // Needs most of the approach spent shooting it: that's the commitment.
-      const hits = Math.round(hitRate({ kind: 'rifle', tier: tierAt(c, d) }) * approach * between(c, 0.6, 0.85));
-      const reward: PanelSpec = c.r() < 0.4 ? { op: 'weapon', weapon: WEAPONS[int(c, 0, 2)] } : { op: 'x', value: int(c, 3, 5), step: 1 };
-      c.objects.push({ kind: 'lock', d, x0, x1, hits, reward });
-      return d;
-    }
     case 'mines': {
+      // A minefield in a side lane, often guarding a wall behind it.
       const s = side(c);
-      const wide = between(c, 5, 9);
-      const [x0, x1] = s < 0 ? [-B.LANE_HALF, -B.LANE_HALF + wide] : [B.LANE_HALF - wide, B.LANE_HALF];
+      const [x0, x1] = laneRange(s);
       c.objects.push({ kind: 'mines', d, length: 10, x0, x1, hits: int(c, 8, 14), share: 0.3 });
-      c.est *= 0.95;
-      return d + 10;
+      if (c.r() < 0.6) addWall(c, d + 16, s);
+      return d + 16;
     }
     case 'turret':
       c.objects.push({ kind: 'turret', d, side: side(c), hits: int(c, 14, 22), sharePerSecond: between(c, 0.02, 0.035) });
@@ -148,6 +163,31 @@ function addObject(c: Ctx, d: number, index: number): number {
       c.objects.push({ kind: 'artillery', d, x0, x1: x0 + w, share: 0.25 });
       return d;
     }
+  }
+}
+
+/** The enemy stream down the middle lane, sized against the squad expected at each point. */
+function addStream(c: Ctx, marks: [number, number][]): void {
+  let k = 0;
+  let z = 36;
+  while (z < c.length - 4) {
+    while (k + 1 < marks.length && marks[k + 1][0] <= z) k++;
+    const est = marks[k][1];
+    // Gate pairs span the whole road: leave the stream a gap around them.
+    if (!c.gates.some((g) => Math.abs(g - z) < 12)) {
+      const count = Math.max(3, Math.round(est * between(c, 0.07, 0.12) * (1 + 0.8 * c.hard)));
+      c.objects.push({
+        kind: 'horde',
+        d: z,
+        count,
+        x0: -B.LANE_SPLIT,
+        x1: B.LANE_SPLIT,
+        speed: B.STREAM_SPEED,
+        recruit: B.RECRUIT_SHARE,
+      });
+    }
+    z += between(c, 9, 13);
+    if (c.r() < 0.1) z += 18; // a breather
   }
 }
 
@@ -181,14 +221,18 @@ function build(number: number, mode: Mode, variant: number, force = false): Leve
   const mapLevel = (D - 1) % B.LEVELS_PER_MAP;
   const start = startSquad(D);
   const length = Math.min(B.LENGTH_MAX, B.LENGTH_BASE + B.LENGTH_PER_LEVEL * D);
-  const c: Ctx = { r: rng(seed), D, hard: Math.min(1, (D - 1) / 59), est: start, length, objects: [] };
+  const c: Ctx = { r: rng(seed), D, hard: Math.min(1, (D - 1) / 59), est: start, length, objects: [], gates: [] };
 
   let d = 45;
   let i = 0;
+  const marks: [number, number][] = [[0, c.est]];
   while (d < length - 25) {
     d = addObject(c, d, i++);
+    marks.push([d, c.est]);
     d += between(c, B.SPACING_MIN, B.SPACING_MAX);
   }
+  addStream(c, marks);
+  c.objects.sort((a, b) => a.d - b.d);
 
   const level: Level = {
     number,

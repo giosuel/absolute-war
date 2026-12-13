@@ -1,6 +1,6 @@
 import * as B from './balance';
 import { apply } from './ops';
-import { coverage, createGame, footprint, step, type GameState, type Panel, type RObject } from './sim';
+import { coverage, createGame, footprint, step, type GameState, type Panel, type RObject, type RWall } from './sim';
 import type { Level } from './level';
 import { damageMultiplier, hitRate } from './weapons';
 
@@ -33,8 +33,22 @@ function panelValueAfterFire(g: GameState, p: Panel, seconds: number): number {
 }
 
 function panelResult(n: number, p: Panel, value: number): number {
-  if (p.spec.op === 'weapon') return n * 1.3; // a better weapon is worth about this much
   return apply(n, p.spec.op, value);
+}
+
+/** What breaking a wall is worth, in soldiers after it. */
+function rewardResult(n: number, w: RWall): number {
+  const r = w.reward;
+  switch (r.kind) {
+    case 'tier':
+      return n * B.TIER_VALUE;
+    case 'weapon':
+      return n * B.WEAPON_VALUE;
+    case 'add':
+      return n + r.value;
+    case 'mul':
+      return n * r.value;
+  }
 }
 
 /** Rough squad size after the next stretch of road if the squad holds x. */
@@ -42,12 +56,15 @@ function runScore(g: GameState, x: number): number {
   const s = at(g, x);
   let n = g.squad.n;
   let seenGate = false;
+  // Fire spent on nearer enemies isn't there for the ones behind them.
+  const spent = { fire: 0 };
   const upcoming = g.objects
     .filter((o) => !o.done && o.d >= g.dist - 0.5 && o.d - g.dist <= B.FIRE_RANGE + 4)
     .sort((a, b) => a.d - b.d);
   for (const o of upcoming) {
-    const t = Math.max(0, (o.d - g.dist) / B.RUN_SPEED);
-    n = objectEffect(g, o, s, n, t, seenGate);
+    const closing = B.RUN_SPEED + (o.kind === 'horde' && o.d - g.dist <= B.STREAM_WAKE ? o.speed : 0);
+    const t = Math.max(0, (o.d - g.dist) / closing);
+    n = objectEffect(g, o, s, n, t, seenGate, spent);
     if (o.kind === 'gates') seenGate = true;
     if (n < 1) return -1e9;
   }
@@ -61,6 +78,7 @@ function objectEffect(
   n: number,
   t: number,
   seenGate: boolean,
+  spent: { fire: number },
 ): number {
   const fire = n * B.DAMAGE_PER_SOLDIER * damageMultiplier(g.squad.weapon) * g.skill;
   const hits = hitRate(g.squad.weapon) * g.skill * t;
@@ -73,23 +91,21 @@ function objectEffect(
     case 'horde': {
       const cov = coverage(s, o.x0, o.x1);
       if (cov <= 0) return n;
-      const left = Math.max(0, o.count - fire * t * cov);
-      return n - left;
+      const shot = Math.min(o.count, Math.max(0, fire * t * cov - spent.fire));
+      spent.fire += shot;
+      return n + shot * o.recruit - (o.count - shot);
     }
     case 'barrel':
       if (o.exploded) return n;
       if (hits * coverage(s, o.x - 0.9, o.x + 0.9) >= o.hp) return n * 1.05; // blowing it up helps
       return n - n * B.BARREL_SQUAD_SHARE * coverage(s, o.x - 3, o.x + 3);
-    case 'lock': {
+    case 'wall': {
       const cov = coverage(s, o.x0, o.x1);
-      if (o.opened || hits * cov >= o.hp) {
-        if (o.reward.spec.op === 'weapon') return n * 1.3;
-        return s.x >= o.x0 && s.x <= o.x1 ? panelResult(n, o.reward, o.reward.value) : n;
-      }
-      return n;
+      if (cov <= 0) return n;
+      if (o.broken) return n;
+      if (hits * cov >= o.hp) return rewardResult(n, o);
+      return n - n * B.WALL_CRASH_SHARE * (o.hp / o.hits) * cov;
     }
-    case 'crate':
-      return !o.opened && hits * coverage(s, o.x - 1, o.x + 1) >= o.hp ? n * 1.2 : n;
     case 'mines': {
       const cov = coverage(s, o.x0, o.x1);
       const left = Math.max(0, o.hp - hits * cov) / o.hits;
