@@ -4,14 +4,16 @@ import { rng } from '../core/rng';
 import type { Input } from '../core/input';
 import { apply, type Op } from '../game/ops';
 import { Bullets } from '../render/bullets';
+import { Crowd } from '../render/crowd';
 import { GatePair, GatePanel } from '../render/gates';
-import { Crowd, trooperGeometry, trooperMaterial } from '../render/soldiers';
+import { trooperGeometry, trooperMaterial } from '../render/soldiers';
 import { LANE_WIDTH } from '../render/world';
 
 /*
- * A throwaway gameplay loop for the 3D style test: gates and hordes come at the squad forever.
- * It is not the real game logic (no levels, balance or boss); it exists to see the look and to
- * stress the renderer. The real logic will live in src/game/ with fixed-step tests.
+ * A throwaway gameplay loop for the 3D style test: gates and hordes come at the squad until it
+ * falls, then it starts over. It is not the real game logic (no levels, balance or boss); it
+ * exists to judge the look and feel and to stress the renderer. The real logic will live in
+ * src/game/ with fixed-step tests, and the real difficulty comes from the level generator.
  */
 
 const MAX_UNITS = 20000;
@@ -42,13 +44,19 @@ export class Demo {
 
   readonly squad: Crowd;
   private bolts: Bullets;
+  private muzzles = new THREE.Group();
   private squadLabel: HTMLElement;
+  private status: HTMLElement;
+  private banner: HTMLElement;
   private entities: Entity[] = [];
   private hordePool: Crowd[] = [];
   private random = rng(37);
   private spawnIndex = 0;
   private gateTimer = 0;
   private lastWidth = -1;
+  private runStart = 0;
+  private best = 0;
+  private gatePassed = false;
 
   constructor(
     private scene: THREE.Scene,
@@ -57,8 +65,8 @@ export class Demo {
     const geo = trooperGeometry();
     this.squad = new Crowd(geo, trooperMaterial({ armour: '#c9d3e3', glow: '#45e0ff' }), MAX_UNITS, LANE_WIDTH - 1, -1);
     this.bolts = new Bullets(MAX_UNITS, '#7fe9ff');
-    this.squad.group.add(this.bolts.mesh);
-    scene.add(this.squad.group);
+    this.muzzles.add(this.bolts.mesh);
+    scene.add(this.squad.group, this.muzzles);
 
     const enemyMat = trooperMaterial({ armour: '#9a2c3a', glow: '#ff3a3a' });
     for (let i = 0; i < 3; i++) {
@@ -67,16 +75,18 @@ export class Demo {
       scene.add(c.group);
       this.hordePool.push(c);
     }
-    this.squadLabel = this.makeLabel('squad');
+    this.squadLabel = this.makeLabel('count squad');
+    this.status = this.makeLabel('status');
+    this.banner = this.makeLabel('banner');
     this.reset();
   }
 
   reset(): void {
-    for (const e of this.entities) this.remove(e);
-    this.entities = [];
+    for (const e of [...this.entities]) this.remove(e);
     this.squadCount = START;
     this.spawnIndex = 0;
     this.random = rng(37);
+    this.runStart = this.distance;
   }
 
   setSquad(n: number): void {
@@ -94,24 +104,25 @@ export class Demo {
     this.distance += speed * dt;
     for (const e of this.entities) e.z += speed * dt;
 
-    // Fire at the nearest thing ahead.
+    // Fire at the nearest thing ahead. Gates improve slowly, hordes thin out slowly: a big
+    // horde still reaches the squad unless the squad is much bigger.
     const ahead = this.entities.filter((e) => e.z < 0).sort((a, b) => b.z - a.z)[0];
-    if (ahead?.kind === 'gate' && -ahead.z < 42) {
-      this.gateTimer += dt * Math.min(12, 2 + Math.log2(1 + this.squadCount));
+    if (ahead?.kind === 'gate' && -ahead.z < 40) {
+      this.gateTimer += dt * Math.min(6, 1 + Math.log2(1 + this.squadCount) * 0.7);
       const panel = this.squadX < 0 ? ahead.pair.left : ahead.pair.right;
       while (this.gateTimer >= 1) {
         panel.hit(1);
         this.gateTimer -= 1;
       }
     }
-    if (ahead?.kind === 'horde' && -ahead.z < 45) {
-      ahead.count = Math.max(0, ahead.count - this.squadCount * 0.5 * dt);
+    if (ahead?.kind === 'horde' && -ahead.z < 40) {
+      ahead.count = Math.max(0, ahead.count - (2 + this.squadCount * 0.1) * dt);
     }
     this.bolts.setRange(ahead ? Math.min(-ahead.z, 60) : 60);
 
     if (melee) {
       // Units cancel out one for one, quickly but visibly.
-      const k = Math.max(1, Math.ceil(Math.min(melee.count, this.squadCount) * dt * 3));
+      const k = Math.max(1, Math.ceil(Math.min(melee.count, this.squadCount) * dt * 2.5));
       const n = Math.min(k, melee.count, this.squadCount);
       melee.count -= n;
       this.squadCount -= n;
@@ -123,6 +134,7 @@ export class Demo {
         if (e.z >= 0) {
           const p = this.squadX < 0 ? e.pair.left : e.pair.right;
           this.squadCount = apply(this.squadCount, p.op, p.value);
+          this.gatePassed = true;
           this.remove(e);
         }
       } else if (e.count < 1) {
@@ -130,30 +142,41 @@ export class Demo {
       }
     }
     this.squadCount = Math.min(this.squadCount, 1e15);
-    if (this.squadCount < 1) this.reset();
+    if (this.squadCount < 1) {
+      const run = this.distance - this.runStart;
+      this.best = Math.max(this.best, run);
+      this.flash(`Squad lost at ${Math.round(run)} m`);
+      this.reset();
+    }
 
     const farthest = this.entities.reduce((m, e) => Math.min(m, e.z), 0);
     if (farthest > -150) this.spawn(farthest - SPAWN_GAP);
   }
 
-  /** Syncs the visuals with the state; called once per rendered frame. */
-  sync(camera: THREE.Camera): void {
-    this.squad.group.position.x = this.squadX;
-    this.squad.show(this.squadCount, this.unitCap);
+  /** Moves the crowds and syncs the visuals with the state; called once per rendered frame. */
+  sync(dt: number, camera: THREE.Camera): void {
+    // New soldiers from a gate burst out where the squad crossed it.
+    this.squad.show(this.squadCount, this.unitCap, this.squadX, this.gatePassed ? -0.4 : 0);
+    this.gatePassed = false;
+    this.squad.update(dt, this.squadX);
+    this.muzzles.position.x = this.squadX;
     if (this.squad.width !== this.lastWidth) {
       this.lastWidth = this.squad.width;
       this.bolts.invalidate();
     }
-    this.bolts.layout(Math.min(this.boltCap, this.squadCount), this.squad);
-    this.place(this.squadLabel, new THREE.Vector3(this.squadX, 2.6, 0), camera, this.squadCount);
+    this.bolts.layout(Math.min(this.boltCap, this.squadCount), this.squad.width);
+    this.place(this.squadLabel, new THREE.Vector3(this.squadX, 2.6, 0), camera, format(this.squadCount));
     for (const e of this.entities) {
       if (e.kind === 'gate') e.pair.group.position.z = e.z;
       else {
         e.crowd.group.position.z = e.z;
         e.crowd.show(e.count, this.unitCap);
-        this.place(e.label, new THREE.Vector3(0, 2.6, e.z - e.crowd.depth / 2), camera, e.count);
+        e.crowd.update(dt, 0);
+        this.place(e.label, new THREE.Vector3(0, 2.6, e.z - e.crowd.depth / 2), camera, format(e.count));
       }
     }
+    const run = Math.round(this.distance - this.runStart);
+    this.status.textContent = `${run} m · best ${Math.round(Math.max(this.best, run))} m`;
   }
 
   private spawn(z: number): void {
@@ -162,25 +185,35 @@ export class Demo {
       const crowd = this.hordePool.find((c) => !c.group.visible);
       if (crowd) {
         crowd.group.visible = true;
-        const count = Math.max(5, Math.round(this.squadCount * (0.6 + this.random() * 0.8)));
-        this.entities.push({ kind: 'horde', z, count, crowd, label: this.makeLabel('horde') });
+        const count = Math.max(8, Math.round(this.squadCount * (1 + this.random() * 0.9)));
+        this.entities.push({ kind: 'horde', z, count, crowd, label: this.makeLabel('count horde') });
         return;
       }
     }
-    const pair = new GatePair(this.randomGate(), this.randomGate());
+    let left = this.randomGate();
+    let right = this.randomGate();
+    // Never two good gates: there is always a choice to get wrong.
+    if (left.good && right.good) [left, right] = this.random() < 0.5 ? [this.badGate(), right] : [left, this.badGate()];
+    const pair = new GatePair(left, right);
     this.scene.add(pair.group);
     this.entities.push({ kind: 'gate', z, pair });
   }
 
+  private pick(lo: number, hi: number): number {
+    return lo + Math.floor(this.random() * (hi - lo + 1));
+  }
+
   private randomGate(): GatePanel {
     const r = this.random();
-    const pick = (lo: number, hi: number) => lo + Math.floor(this.random() * (hi - lo + 1));
-    let op: Op = '+';
-    let value = pick(5, 30);
-    if (r < 0.3) [op, value] = ['-', pick(5, 25)];
-    else if (r < 0.5) [op, value] = ['x', pick(2, 4)];
-    else if (r < 0.62) [op, value] = ['/', pick(2, 3)];
-    return new GatePanel(op, value);
+    if (r < 0.32) return new GatePanel('-', this.pick(8, 30));
+    if (r < 0.47) return new GatePanel('x', this.pick(2, 3));
+    if (r < 0.67) return new GatePanel('/', this.pick(2, 4));
+    return new GatePanel('+', this.pick(3, 20));
+  }
+
+  private badGate(): GatePanel {
+    const op: Op = this.random() < 0.6 ? '-' : '/';
+    return new GatePanel(op, op === '-' ? this.pick(10, 35) : this.pick(2, 4));
   }
 
   private remove(e: Entity): void {
@@ -190,22 +223,29 @@ export class Demo {
       e.pair.dispose();
     } else {
       e.crowd.group.visible = false;
-      e.crowd.show(0, 0);
+      e.crowd.clear();
       e.label.remove();
     }
   }
 
-  private makeLabel(kind: string): HTMLElement {
+  private flash(text: string): void {
+    this.banner.textContent = text;
+    this.banner.classList.remove('show');
+    void this.banner.offsetWidth; // Restart the CSS animation.
+    this.banner.classList.add('show');
+  }
+
+  private makeLabel(className: string): HTMLElement {
     const el = document.createElement('div');
-    el.className = `count ${kind}`;
+    el.className = className;
     this.hud.appendChild(el);
     return el;
   }
 
-  private place(el: HTMLElement, at: THREE.Vector3, camera: THREE.Camera, count: number): void {
+  private place(el: HTMLElement, at: THREE.Vector3, camera: THREE.Camera, text: string): void {
     const p = at.project(camera);
     el.style.display = p.z < 1 ? '' : 'none';
     el.style.transform = `translate(-50%, -100%) translate(${((p.x + 1) / 2) * innerWidth}px, ${((1 - p.y) / 2) * innerHeight}px)`;
-    el.textContent = format(count);
+    el.textContent = text;
   }
 }

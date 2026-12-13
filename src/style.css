@@ -123,3 +123,40 @@ body {
   background: rgb(20 40 70 / 0.8);
   color: #d8e6ff;
 }
+
+.status {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: 14px;
+  font-weight: 800;
+  font-size: 15px;
+  color: #d8e6ff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.7);
+  font-variant-numeric: tabular-nums;
+}
+
+.banner {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 10px 22px;
+  border-radius: 12px;
+  background: rgb(120 10 25 / 0.85);
+  color: #fff;
+  font-weight: 900;
+  font-size: clamp(20px, 3.2vh, 36px);
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.banner.show {
+  animation: banner 2.2s ease-out;
+}
+
+@keyframes banner {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
+  10% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
