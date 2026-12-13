@@ -42,7 +42,14 @@ The static site ends up in `dist/`.
 - Every crowd is one instanced mesh, and walking and bullet flight run in the vertex shader, so
   thousands of units cost the CPU almost nothing per frame. The game counts units as numbers and
   draws a representative crowd.
-- All models are made in code, so there are no asset licences to worry about.
+- The soldiers are Quaternius' Toon Shooter characters, decimated and baked into vertex-animation
+  textures by `tools/bake-soldiers.py`, so a crowd of them is still one draw call. Everything else
+  is made in code.
+
+## Credits
+
+- Soldier and enemy models: [Toon Shooter Game Kit](https://quaternius.com/packs/toonshootergamekit.html)
+  by Quaternius, [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 ## License
 
