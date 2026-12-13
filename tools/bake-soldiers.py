@@ -60,12 +60,12 @@ MODELS = {
     ),
     'enemy': (
         'Character_Enemy.gltf',
-        [('Idle_Shoot', 8)],
+        # Enemies walk towards the squad; their crowd turns them around to face it.
+        [('Run_Shoot', 12)],
         {'Enemy_Red': ARMOUR, 'Grey': CLOTH},
         # The eye slit in the helmet.
         [('Character_Enemy_Head', 'Black', 52, GLOW)],
-        # Idle_Shoot aims to the side: turn the enemy so it aims at the squad.
-        70,
+        0,
     ),
 }
 
