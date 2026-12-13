@@ -20,6 +20,9 @@ const MAX_UNITS = 20000;
 const SPEED = 9;
 const SPAWN_GAP = 34;
 const START = 24;
+// The squad's widest footprint: narrower than one gate panel, so a squad of any size can still
+// steer and always passes through exactly one gate. Past this width it only grows deeper.
+const SQUAD_WIDTH = 5.5;
 
 interface GateEntity {
   kind: 'gate';
@@ -65,7 +68,7 @@ export class Demo {
     private hud: HTMLElement,
   ) {
     const geo = trooperGeometry();
-    this.squad = new Crowd(geo, trooperMaterial({ armour: '#c9d3e3', glow: '#45e0ff' }), MAX_UNITS, LANE_WIDTH - 1, -1);
+    this.squad = new Crowd(geo, trooperMaterial({ armour: '#c9d3e3', glow: '#45e0ff' }), MAX_UNITS, SQUAD_WIDTH, -1);
     this.bolts = new Bullets(MAX_UNITS, '#7fe9ff');
     this.muzzles.add(this.bolts.mesh);
     scene.add(this.squad.group, this.muzzles);
