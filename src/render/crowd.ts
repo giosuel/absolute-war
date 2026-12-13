@@ -16,8 +16,16 @@ import * as THREE from 'three';
  */
 
 const SPACING = 0.72;
-// Sunflower spiral: radius c·√i gives one soldier per SPACING² of ground.
-const SPIRAL = SPACING / Math.sqrt(Math.PI);
+const MIN_SPACING = 0.44;
+/** Crowds deeper than this pack tighter, so a huge squad still fits on screen. */
+const MAX_DEPTH = 18;
+/** Up to this many soldiers, one is drawn per soldier; past it, the drawn crowd grows slower. */
+const EXACT = 120;
+
+/** How many soldiers to draw for a true count of n: exact when small, sublinear when huge. */
+export function drawnCount(n: number): number {
+  return n <= EXACT ? Math.floor(n) : Math.floor(EXACT * Math.pow(n / EXACT, 0.45));
+}
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const STIFF = 55;
 const DAMP = 11;
@@ -51,7 +59,7 @@ export class Crowd {
     geometry: THREE.BufferGeometry,
     material: THREE.Material,
     readonly capacity: number,
-    private maxWidth: number,
+    public maxWidth: number,
     facing: 1 | -1,
   ) {
     this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
@@ -88,7 +96,7 @@ export class Crowd {
    * surplus ones fall.
    */
   show(n: number, cap: number, fromX = 0, fromZ = 0): void {
-    const target = Math.max(0, Math.min(Math.floor(n), cap, this.capacity));
+    const target = Math.max(0, Math.min(drawnCount(n), cap, this.capacity));
     if (target === this.alive) return;
     if (target < this.alive) {
       for (let i = target; i < this.alive; i++) this.dying[i] = Math.max(this.dying[i], 1e-3);
@@ -117,8 +125,11 @@ export class Crowd {
   /** Lays out the spots of the blob for the current number of soldiers. */
   private layout(): void {
     const n = this.alive;
-    const radius = SPIRAL * Math.sqrt(Math.max(1, n));
     const half = this.maxWidth / 2;
+    // Sunflower spiral: radius c·√i gives one soldier per spacing² of ground.
+    const spacing = Math.max(MIN_SPACING, Math.min(SPACING, Math.sqrt((half * 2 * MAX_DEPTH) / Math.max(1, n))));
+    const SPIRAL = spacing / Math.sqrt(Math.PI);
+    const radius = SPIRAL * Math.sqrt(Math.max(1, n));
     // Squeeze a blob that is wider than the lane into a column of the same area.
     const squeeze = Math.min(1, half / radius);
     const stretch = 1 / squeeze;

@@ -8,7 +8,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  *
  * Every vertex carries:
  *   aPart.x  0 = rigid, 1 = left leg, 2 = right leg   aPart.y  hip height (leg pivot)
- *   aKind    0 = fixed colour, 1 = team armour, 2 = team glow (visor, energy cells)
+ *   aKind    0 = fixed colour, 1 = team armour, 2 = team glow (visor, energy cells),
+ *            3 = team cloth (the under-suit)
  */
 
 const RIGID = 0;
@@ -17,6 +18,7 @@ const LEG_R = 2;
 const FIXED = 0;
 const ARMOUR = 1;
 const GLOW = 2;
+const CLOTH = 3;
 
 const HIP = 0.78;
 const DARK = new THREE.Color('#20242c');
@@ -52,21 +54,21 @@ function part(
 export function trooperGeometry(): THREE.BufferGeometry {
   const parts = [
     // Legs: armoured shins over dark under-suit.
-    part([0.17, 0.5, 0.2], [-0.12, 0.53, 0], FIXED, LEG_L, MID),
+    part([0.17, 0.5, 0.2], [-0.12, 0.53, 0], CLOTH, LEG_L, MID),
     part([0.19, 0.34, 0.24], [-0.12, 0.17, -0.02], ARMOUR, LEG_L),
-    part([0.17, 0.5, 0.2], [0.12, 0.53, 0], FIXED, LEG_R, MID),
+    part([0.17, 0.5, 0.2], [0.12, 0.53, 0], CLOTH, LEG_R, MID),
     part([0.19, 0.34, 0.24], [0.12, 0.17, -0.02], ARMOUR, LEG_R),
     // Torso, chest plate, backpack with an energy cell.
-    part([0.46, 0.56, 0.3], [0, 1.08, 0], FIXED, RIGID, MID),
+    part([0.46, 0.56, 0.3], [0, 1.08, 0], CLOTH, RIGID, MID),
     part([0.5, 0.34, 0.12], [0, 1.18, -0.14], ARMOUR),
-    part([0.34, 0.4, 0.16], [0, 1.12, 0.21], FIXED, RIGID, MID),
+    part([0.34, 0.4, 0.16], [0, 1.12, 0.21], CLOTH, RIGID, MID),
     part([0.05, 0.16, 0.02], [0, 1.12, 0.3], GLOW),
     // Shoulder pads.
     part([0.17, 0.12, 0.26], [-0.29, 1.33, 0], ARMOUR),
     part([0.17, 0.12, 0.26], [0.29, 1.33, 0], ARMOUR),
     // Arms holding the rifle forward.
-    part([0.13, 0.13, 0.42], [-0.26, 1.1, -0.2], FIXED, RIGID, MID),
-    part([0.13, 0.13, 0.42], [0.22, 1.12, -0.18], FIXED, RIGID, MID),
+    part([0.13, 0.13, 0.42], [-0.26, 1.1, -0.2], CLOTH, RIGID, MID),
+    part([0.13, 0.13, 0.42], [0.22, 1.12, -0.18], CLOTH, RIGID, MID),
     // Helmet and visor.
     part(new THREE.IcosahedronGeometry(0.175, 1).scale(1, 0.92, 1.08), [0, 1.56, 0], ARMOUR),
     part([0.24, 0.07, 0.05], [0, 1.56, -0.165], GLOW),
@@ -83,6 +85,8 @@ export function trooperGeometry(): THREE.BufferGeometry {
 export interface Team {
   armour: THREE.ColorRepresentation;
   glow: THREE.ColorRepresentation;
+  /** The under-suit; dark grey if left out. */
+  cloth?: THREE.ColorRepresentation;
 }
 
 /** Shared clock for every animated material. */
@@ -92,10 +96,12 @@ export function trooperMaterial(team: Team): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
   const armour = { value: new THREE.Color(team.armour) };
   const glow = { value: new THREE.Color(team.glow) };
+  const cloth = { value: new THREE.Color(team.cloth ?? MID) };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = clock;
     shader.uniforms.uArmour = armour;
     shader.uniforms.uGlow = glow;
+    shader.uniforms.uCloth = cloth;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -105,13 +111,14 @@ export function trooperMaterial(team: Team): THREE.MeshStandardMaterial {
         uniform float uTime;
         uniform vec3 uArmour;
         uniform vec3 uGlow;
+        uniform vec3 uCloth;
         varying float vGlow;`,
       )
       .replace(
         '#include <color_vertex>',
         `#include <color_vertex>
-        vColor.rgb = aKind > 1.5 ? uGlow : (aKind > 0.5 ? uArmour : vColor.rgb);
-        vGlow = aKind > 1.5 ? 1.0 : 0.0;`,
+        vColor.rgb = aKind > 2.5 ? uCloth : (aKind > 1.5 ? uGlow : (aKind > 0.5 ? uArmour : vColor.rgb));
+        vGlow = aKind > 1.5 && aKind < 2.5 ? 1.0 : 0.0;`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -139,3 +146,16 @@ export function trooperMaterial(team: Team): THREE.MeshStandardMaterial {
   };
   return mat;
 }
+
+/**
+ * The squad's uniform per map, so it belongs in each setting: armour plates, under-suit, and the
+ * cyan visor that marks the player's side on every map (enemies glow red).
+ */
+export const UNIFORMS: Team[] = [
+  { armour: '#c9ad78', cloth: '#7d6a48', glow: '#59e0ff' }, // desert tan
+  { armour: '#5d7aa0', cloth: '#2e3d55', glow: '#6fe6ff' }, // navy
+  { armour: '#e6eaee', cloth: '#8b949c', glow: '#59e0ff' }, // snow camo
+  { armour: '#6f8a42', cloth: '#3d4f27', glow: '#59e0ff' }, // jungle green
+  { armour: '#9aa2aa', cloth: '#4a5058', glow: '#59e0ff' }, // urban grey, light enough for the night
+  { armour: '#8f9e6a', cloth: '#3a4232', glow: '#59e0ff' }, // assault olive
+];
