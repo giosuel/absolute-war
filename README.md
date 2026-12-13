@@ -5,8 +5,8 @@ An open-source, ad-free gate shooter for the browser and phones. It is only the 
 gate, shoot the gates to improve them, and cancel out the enemy hordes. There is no base building,
 no shop, no currencies, no timers and no tracking. You open it and play.
 
-> **Status:** early prototype. Right now it is a 3D style test with an endless demo loop and a
-> stress panel (⚙, top right) for checking how many units your device can draw.
+> **Status:** first playable version: a 60-level campaign over six maps with a boss at the end
+> of every level, and an endless mode that unlocks after level 10. Everything is drawn in code.
 
 ## Play locally
 
