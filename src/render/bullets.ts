@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clock, type Crowd } from './soldiers';
+import { clock } from './soldiers';
 
 const tmp = new THREE.Matrix4();
 
@@ -38,13 +38,14 @@ export class Bullets {
     this.mesh.count = 0;
   }
 
-  /** Assigns `n` bolts to the squad's front ranks. */
-  layout(n: number, crowd: Crowd): void {
+  /** Spreads `n` bolts across the front of a crowd `width` wide. */
+  layout(n: number, width: number): void {
     const count = Math.min(n, this.capacity);
     if (count === this.laidOut) return;
     this.laidOut = count;
     for (let i = 0; i < count; i++) {
-      tmp.makeTranslation(crowd.frontX(i), 1.16, -0.9);
+      const s = Math.sin(i * 91.7) * 43758.5453;
+      tmp.makeTranslation((s - Math.floor(s) - 0.5) * width * 0.9, 1.16, -0.9);
       this.mesh.setMatrixAt(i, tmp);
     }
     this.mesh.count = count;

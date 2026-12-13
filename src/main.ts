@@ -24,7 +24,8 @@ let last = performance.now();
 let acc = 0;
 
 function frame(now: number): void {
-  acc += Math.min(0.25, (now - last) / 1000);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  acc += dt;
   last = now;
   while (acc >= STEP) {
     demo.step(STEP, input);
@@ -34,7 +35,7 @@ function frame(now: number): void {
   world.scroll(demo.distance);
   renderer.follow(demo.squadX, LANE_WIDTH, demo.squad.depth);
   renderer.camera.updateMatrixWorld();
-  demo.sync(renderer.camera);
+  demo.sync(dt, renderer.camera);
   renderer.gl.info.reset();
   renderer.render();
   panel.frame(renderer);
