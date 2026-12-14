@@ -415,12 +415,25 @@ function reach_(g: GameState, o: RObject): void {
       o.done = true;
       break;
     }
-    case 'horde':
-      if (o.count >= 1 && coverage(s, o.x0, o.x1) > 0) {
+    case 'horde': {
+      const cov = o.count >= 1 ? coverage(s, o.x0, o.x1) : 0;
+      if (cov >= 0.999) {
+        // Head on: the squad stops and fights it out.
         g.melee = o;
         g.events.push({ type: 'melee', start: true });
-      } else o.done = true;
+        break;
+      }
+      if (cov > 0) {
+        // A glancing clash while changing lanes: only the soldiers on its band fight, and the
+        // squad keeps running.
+        const n = Math.min(o.count, s.n * cov);
+        o.count -= n;
+        s.n -= n;
+        g.events.push({ type: 'loss', amount: n, x0: o.x0, x1: o.x1, cause: 'clash' });
+      }
+      o.done = true;
       break;
+    }
     case 'barrel':
       if (!o.exploded && coverage(s, o.x - 1, o.x + 1) > 0) {
         explode(g, o);

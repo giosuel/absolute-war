@@ -94,8 +94,12 @@ export const CHARGE_TIME = 3;
 /** Phase transitions: the boss can't be hurt for this long and pending attacks are cancelled. */
 export const PHASE_TRANSITION = 1.5;
 
-/** Bot skill used to prove levels can be won: share of the ideal fire that lands. */
-export const TYPICAL_SKILL = 0.8;
+/**
+ * The player the levels are tuned for, played by the bot: the share of the ideal fire that lands,
+ * and how often it changes its mind (a person reacts in about half a second, not every tick).
+ */
+export const TYPICAL_SKILL = 0.6;
+export const TYPICAL_REACTION = 0.5;
 /** The typical bot must finish with at least this share of the squad it brought to the boss. */
 export const MIN_SURVIVAL = 0.2;
 

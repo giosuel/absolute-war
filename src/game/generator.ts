@@ -39,8 +39,9 @@ interface Ctx {
   est: number;
   length: number;
   objects: LevelObject[];
-  /** Where the gate pairs are. */
+  /** Where the gate pairs and the walls are. */
   gates: number[];
+  walls: number[];
 }
 
 const between = (c: Ctx, lo: number, hi: number) => lo + c.r() * (hi - lo);
@@ -98,9 +99,10 @@ function reward(c: Ctx): Reward {
 
 function addWall(c: Ctx, d: number, s: -1 | 1): void {
   const easy = c.D <= 3 ? 0.75 : 1;
-  const hits = Math.max(4, Math.round(approachHits(c, d) * between(c, 0.4, 0.85) * easy));
+  const hits = Math.max(3, Math.round(approachHits(c, d) * between(c, 0.3, 0.6) * easy));
   const r = reward(c);
   c.objects.push({ kind: 'wall', d, side: s, hits, reward: r });
+  c.walls.push(d);
   // Walls are optional: count about half of what they give.
   if (r.kind === 'add') c.est += r.value * 0.5;
   else if (r.kind === 'mul') c.est *= 1 + (r.value - 1) * 0.5;
@@ -166,28 +168,46 @@ function addObject(c: Ctx, d: number, index: number): number {
   }
 }
 
-/** The enemy stream down the middle lane, sized against the squad expected at each point. */
+/**
+ * Stream groups start walking when the squad is STREAM_WAKE away, so they meet it about this far
+ * before where they were placed.
+ */
+const STREAM_DRIFT = B.STREAM_WAKE * (B.STREAM_SPEED / (B.RUN_SPEED + B.STREAM_SPEED));
+
+/**
+ * The enemy stream down the middle lane, in bursts, sized against the squad expected at each
+ * point. It leaves the squad a quiet moment around each wall: clear the burst, then go for it.
+ */
 function addStream(c: Ctx, marks: [number, number][]): void {
   let k = 0;
   let z = 36;
+  let burst = int(c, 3, 6);
   while (z < c.length - 4) {
     while (k + 1 < marks.length && marks[k + 1][0] <= z) k++;
     const est = marks[k][1];
-    // Gate pairs span the whole road: leave the stream a gap around them.
-    if (!c.gates.some((g) => Math.abs(g - z) < 12)) {
+    // Where this group meets the squad.
+    const meet = z - STREAM_DRIFT;
+    // Gate pairs span the whole road: leave the stream a gap around them, and around the stretch
+    // where the squad shoots at a wall.
+    const quiet =
+      c.gates.some((g) => Math.abs(g - meet) < 12) || c.walls.some((w) => meet > w - B.FIRE_RANGE * 0.6 && meet < w + 4);
+    if (!quiet) {
       const count = Math.max(3, Math.round(est * between(c, 0.07, 0.12) * (1 + 0.8 * c.hard)));
       c.objects.push({
         kind: 'horde',
         d: z,
         count,
-        x0: -B.LANE_SPLIT,
-        x1: B.LANE_SPLIT,
+        x0: -B.LANE_SPLIT + 0.4,
+        x1: B.LANE_SPLIT - 0.4,
         speed: B.STREAM_SPEED,
         recruit: B.RECRUIT_SHARE,
       });
     }
     z += between(c, 9, 13);
-    if (c.r() < 0.1) z += 18; // a breather
+    if (--burst <= 0) {
+      z += between(c, 20, 32); // a breather between bursts
+      burst = int(c, 3, 6);
+    }
   }
 }
 
@@ -221,7 +241,7 @@ function build(number: number, mode: Mode, variant: number, force = false): Leve
   const mapLevel = (D - 1) % B.LEVELS_PER_MAP;
   const start = startSquad(D);
   const length = Math.min(B.LENGTH_MAX, B.LENGTH_BASE + B.LENGTH_PER_LEVEL * D);
-  const c: Ctx = { r: rng(seed), D, hard: Math.min(1, (D - 1) / 59), est: start, length, objects: [], gates: [] };
+  const c: Ctx = { r: rng(seed), D, hard: Math.min(1, (D - 1) / 59), est: start, length, objects: [], gates: [], walls: [] };
 
   let d = 45;
   let i = 0;
