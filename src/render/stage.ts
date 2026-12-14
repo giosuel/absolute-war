@@ -4,7 +4,7 @@ import type { Level } from '../game/level';
 import { footprint, type GameEvent, type GameState, type RHorde, type RObject, type Adds } from '../game/sim';
 import { format } from '../core/num';
 import { Bullets } from './bullets';
-import { Crowd } from './crowd';
+import { Crowd, drawnCount } from './crowd';
 import { ADDS, DANGER, Decals, SAFE, type Decal } from './decals';
 import { Effects } from './effects';
 import { GatePairView } from './gates';
@@ -25,11 +25,16 @@ import type { BossModel } from './bosses/types';
 const MAX_UNITS = 6000;
 
 const VIEW_AHEAD = 175;
+const ENEMY_FAR_FROM = 40;
+/** Enemy crowds further up the road than this always use the coarse model. */
+const ENEMY_NEAR_Z = 30;
 const VIEW_BEHIND = 18;
 
 export interface StageOptions {
-  /** Most soldiers drawn per crowd. */
+  /** Most soldiers drawn for the squad. */
   unitCap: number;
+  /** Most enemy soldiers drawn at once, shared by every enemy crowd on screen. */
+  enemyCap: number;
   boltCap: number;
   reducedMotion: boolean;
 }
@@ -56,6 +61,7 @@ export class Stage {
   readonly effects = new Effects();
   private views = new Map<RObject, View>();
   private hordes = new Map<RHorde | Adds, Crowd>();
+  private shown: { c: Crowd; n: number; cx: number; z: number }[] = [];
   private pool: Crowd[] = [];
   private labels = new Map<object, HTMLElement>();
   private boss: BossModel | null = null;
@@ -189,6 +195,7 @@ export class Stage {
 
     this.syncObjects(g, dt);
     this.syncBoss(g, dt);
+    this.drawEnemies(dt);
     this.syncDecals(g);
     this.effects.update(dt, scroll);
   }
@@ -215,7 +222,7 @@ export class Stage {
       const far = o.kind === 'mines' ? z - o.length : z;
       const inView = z > -VIEW_AHEAD && far < VIEW_BEHIND;
       if (o.kind === 'horde') {
-        this.syncHorde(o, z, inView && o.count >= 1, (o.x0 + o.x1) / 2, o.x1 - o.x0, dt, o.speed === 0 || o === lead || o === g.melee);
+        this.syncHorde(o, z, inView && o.count >= 1, (o.x0 + o.x1) / 2, o.x1 - o.x0, o.speed === 0 || o === lead || o === g.melee);
         continue;
       }
       if (o.kind === 'artillery') continue;
@@ -257,7 +264,7 @@ export class Stage {
     }
   }
 
-  private syncHorde(key: RHorde | Adds, z: number, show: boolean, cx: number, width: number, dt: number, labelled = true): void {
+  private syncHorde(key: RHorde | Adds, z: number, show: boolean, cx: number, width: number, labelled = true): void {
     let c = this.hordes.get(key);
     if (!show) {
       if (c) {
@@ -275,10 +282,42 @@ export class Stage {
       this.hordes.set(key, c);
     }
     c.group.position.set(0, 0, z);
-    c.show(key.count, this.options.unitCap, cx, 0);
-    c.update(dt, cx);
+    this.shown.push({ c, n: key.count, cx, z });
     if (labelled) this.label(key, 'count horde', new THREE.Vector3(cx, 2.7, z - Math.min(c.depth, 8) / 2), format(key.count));
     else this.unlabel(key);
+  }
+
+  /**
+   * Shares the enemy budget among the crowds shown this frame, in proportion to what each would
+   * draw on its own: a long stream of groups mustn't multiply the soldiers on screen.
+   */
+  private drawEnemies(dt: number): void {
+    let want = 0;
+    for (const s of this.shown) want += drawnCount(s.n);
+    const k = Math.min(1, this.options.enemyCap / Math.max(1, want));
+    for (const s of this.shown) {
+      // Only small groups close to the squad get the detailed model.
+      s.c.farFrom = s.z > -ENEMY_NEAR_Z ? ENEMY_FAR_FROM : 0;
+      s.c.show(s.n, Math.max(Math.min(3, drawnCount(s.n)), Math.floor(drawnCount(s.n) * k)), s.cx, 0);
+      s.c.update(dt, s.cx);
+    }
+    this.shown.length = 0;
+  }
+
+  /** Soldiers and their triangles drawn last frame, for performance checks. */
+  stats(): { squad: number; enemies: number; triangles: number } {
+    const tris = (c: Crowd) => {
+      const geo = c.mesh.geometry;
+      const all = geo.index ? geo.index.count : geo.attributes.position.count;
+      return (c.mesh.count * Math.min(all, geo.drawRange.count)) / 3;
+    };
+    let enemies = 0;
+    let triangles = tris(this.squad);
+    for (const c of this.hordes.values()) {
+      enemies += c.mesh.count;
+      triangles += tris(c);
+    }
+    return { squad: this.squad.mesh.count, enemies, triangles: Math.round(triangles) };
   }
 
   private newEnemyCrowd(): Crowd {
@@ -319,9 +358,9 @@ export class Stage {
     const live = new Set(b.adds);
     for (const key of [...this.hordes.keys()]) {
       if (!('ahead' in key) || live.has(key)) continue;
-      this.syncHorde(key, 0, false, 0, 1, dt);
+      this.syncHorde(key, 0, false, 0, 1);
     }
-    for (const a of b.adds) this.syncHorde(a, -a.ahead, true, (a.x0 + a.x1) / 2, a.x1 - a.x0, dt);
+    for (const a of b.adds) this.syncHorde(a, -a.ahead, true, (a.x0 + a.x1) / 2, a.x1 - a.x0);
   }
 
   private syncDecals(g: GameState): void {

@@ -35,6 +35,8 @@ const GROW = 5;
 const DIE = 2.6;
 
 export class Crowd {
+  /** Past this many drawn soldiers the crowd switches to the coarse geometry. */
+  farFrom = FAR_FROM;
   readonly group = new THREE.Group();
   readonly mesh: THREE.InstancedMesh;
   private shadow: THREE.Mesh;
@@ -100,7 +102,7 @@ export class Crowd {
   setGeometry(near: THREE.BufferGeometry, far = near): void {
     this.near = near;
     this.far = far;
-    this.mesh.geometry = this.alive > FAR_FROM ? far : near;
+    this.mesh.geometry = this.alive > this.farFrom ? far : near;
   }
 
   /**
@@ -109,7 +111,10 @@ export class Crowd {
    */
   show(n: number, cap: number, fromX = 0, fromZ = 0): void {
     const target = Math.max(0, Math.min(drawnCount(n), cap, this.capacity));
-    if (target === this.alive) return;
+    if (target === this.alive) {
+      this.pickDetail(target);
+      return;
+    }
     if (target < this.alive) {
       for (let i = target; i < this.alive; i++) this.dying[i] = Math.max(this.dying[i], 1e-3);
     } else {
@@ -131,10 +136,14 @@ export class Crowd {
     }
     this.alive = target;
     this.used = Math.max(this.used, target);
-    // With a little hysteresis, so a crowd hovering at the threshold doesn't flicker.
-    if (target > FAR_FROM * 1.1) this.mesh.geometry = this.far;
-    else if (target < FAR_FROM * 0.9) this.mesh.geometry = this.near;
+    this.pickDetail(target);
     this.layout();
+  }
+
+  /** With a little hysteresis, so a crowd hovering at the threshold doesn't flicker. */
+  private pickDetail(target: number): void {
+    if (target > this.farFrom * 1.1) this.mesh.geometry = this.far;
+    else if (target < this.farFrom * 0.9) this.mesh.geometry = this.near;
   }
 
   /** Lays out the spots of the blob for the current number of soldiers. */

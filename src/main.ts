@@ -29,7 +29,7 @@ const ui = document.querySelector('#ui') as HTMLElement;
 
 const save: Save = load();
 const renderer = new Renderer(canvas);
-const stage = new Stage(renderer, hudRoot, { unitCap: 1100, boltCap: 600, reducedMotion: false });
+const stage = new Stage(renderer, hudRoot, { unitCap: 600, enemyCap: 600, boltCap: 600, reducedMotion: false });
 const input = new Input(canvas);
 const sound = new Sound();
 
@@ -48,7 +48,8 @@ function applySettings(): void {
   renderer.bloomEnabled = s.quality === 'high';
   renderer.maxPixelRatio = s.quality === 'high' ? 2 : 1;
   renderer.resize();
-  stage.options.unitCap = s.quality === 'high' ? 1100 : 500;
+  stage.options.unitCap = s.quality === 'high' ? 600 : 300;
+  stage.options.enemyCap = s.quality === 'high' ? 600 : 250;
   stage.options.boltCap = s.quality === 'high' ? 600 : 220;
   stage.options.reducedMotion = s.reducedMotion;
   stage.effects.reduced = s.reducedMotion;
@@ -482,7 +483,7 @@ function skip(d: number): void {
     game.events.length = 0;
   }
 }
-Object.assign(window, { __game: () => game, __screen: () => screen, __start: start, __skip: skip });
+Object.assign(window, { __game: () => game, __screen: () => screen, __start: start, __skip: skip, __stats: () => stage.stats() });
 if (botLevel !== null) {
   setTimeout(() => start(Number(botLevel) || 1, 'campaign'), 100);
   setInterval(() => {
