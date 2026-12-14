@@ -266,7 +266,8 @@ function build(number: number, mode: Mode, variant: number, force = false): Leve
     boss: bossFor(map, mapLevel, 1),
   };
 
-  // Tune the boss: start from the formula in N-2, then weaken it until the typical bot wins.
+  // Tune the boss: start from the formula in N-2, then search for HP at which the typical bot wins
+  // but leaves a real share of its squad there.
   const before = play(level, B.TYPICAL_SKILL, true);
   if (before.nAtBoss < 1 && !force) return null;
   const nTyp = Math.max(1, before.nAtBoss);
@@ -277,11 +278,28 @@ function build(number: number, mode: Mode, variant: number, force = false): Leve
     level.boss.kind === 'regular'
       ? nTyp * (fire * 0.85 * ((B.BOSS_SPAWN_AHEAD - 1) / (B.RUN_SPEED + B.BOSS_APPROACH_SPEED)) + toll)
       : nTyp * fire * 0.7 * level.boss.parTime;
-  for (let attempt = 0; attempt < 12; attempt++) {
+  // Search the HP between too weak (the bot keeps too much) and too strong (it loses or keeps
+  // too little); the strongest boss that is still fair wins.
+  let fair: number | null = null;
+  let lo = 0;
+  let hi = Infinity;
+  for (let attempt = 0; attempt < 14; attempt++) {
     level.boss = bossFor(map, mapLevel, Math.max(1, Math.round(hp)));
     const result = play(level, B.TYPICAL_SKILL);
-    if (result.won && result.n >= B.MIN_SURVIVAL * nTyp) return level;
-    hp *= 0.8;
+    const kept = result.won ? result.n / nTyp : 0;
+    if (kept >= B.MIN_SURVIVAL) {
+      fair = hp;
+      if (kept <= B.MAX_SURVIVAL) return level;
+      lo = hp;
+    } else {
+      hi = hp;
+    }
+    hp = hi === Infinity ? hp * 1.6 : Math.max(1, (lo + hi) / 2);
+    if (hi - lo < 1) break;
+  }
+  if (fair !== null) {
+    level.boss = bossFor(map, mapLevel, Math.max(1, Math.round(fair)));
+    return level;
   }
   return force ? level : null;
 }

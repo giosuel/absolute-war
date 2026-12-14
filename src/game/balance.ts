@@ -98,10 +98,14 @@ export const PHASE_TRANSITION = 1.5;
  * The player the levels are tuned for, played by the bot: the share of the ideal fire that lands,
  * and how often it changes its mind (a person reacts in about half a second, not every tick).
  */
-export const TYPICAL_SKILL = 0.6;
+export const TYPICAL_SKILL = 0.7;
 export const TYPICAL_REACTION = 0.5;
-/** The typical bot must finish with at least this share of the squad it brought to the boss. */
+/**
+ * The typical bot must finish with at least MIN_SURVIVAL of the squad it brought to the boss, and
+ * the boss must cost it more than 1 - MAX_SURVIVAL: a boss that takes nothing is no fight.
+ */
 export const MIN_SURVIVAL = 0.2;
+export const MAX_SURVIVAL = 0.55;
 
 /** How many levels the campaign has, and how many maps (10 levels each). */
 export const CAMPAIGN_LEVELS = 60;
