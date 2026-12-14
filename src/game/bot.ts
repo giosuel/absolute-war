@@ -7,12 +7,11 @@ import { damageMultiplier, hitRate } from './weapons';
 /*
  * A bot that plays the game through the same simulation as the player. The level generator uses
  * it to prove every level can be won and to tune boss HP; the browser can run it too
- * (`?autopilot`). It decides ten times a second, which also stands in for a human's reaction
- * time, and its skill is the share of its fire that lands.
+ * (`?bot`). It decides every `reaction` seconds, which stands in for a person's reaction time,
+ * and its skill is the share of its fire that lands.
  */
 
 const CANDIDATES = 29;
-const DECIDE_EVERY = 6;
 
 function candidates(g: GameState): number[] {
   const half = B.LANE_HALF - footprint(g.squad.n) / 2;
@@ -93,7 +92,9 @@ function objectEffect(
       if (cov <= 0) return n;
       const shot = Math.min(o.count, Math.max(0, fire * t * cov - spent.fire));
       spent.fire += shot;
-      return n + shot * o.recruit - (o.count - shot);
+      const left = o.count - shot;
+      // Head on it's a fight to the end; a glancing clash only costs the soldiers on its band.
+      return n + shot * o.recruit - (cov >= 0.999 ? left : Math.min(left, n * cov));
     }
     case 'barrel':
       if (o.exploded) return n;
@@ -166,8 +167,12 @@ export interface PlayResult {
   bossTime: number;
 }
 
-/** Plays a whole level with the bot. `untilBoss` stops when the boss fight begins. */
-export function play(level: Level, skill: number, untilBoss = false): PlayResult {
+/**
+ * Plays a whole level with the bot. `untilBoss` stops when the boss fight begins; `reaction` is
+ * the time in seconds between its decisions.
+ */
+export function play(level: Level, skill: number, untilBoss = false, reaction = B.TYPICAL_REACTION): PlayResult {
+  const every = Math.max(1, Math.round(reaction / B.TICK));
   const g = createGame(level, skill);
   let steer = 0;
   let ticks = 0;
@@ -175,7 +180,7 @@ export function play(level: Level, skill: number, untilBoss = false): PlayResult
   let bossStart = 0;
   const limit = 60 * 60 * 6;
   while (g.phase !== 'won' && g.phase !== 'lost' && ticks < limit) {
-    if (ticks % DECIDE_EVERY === 0) steer = decide(g);
+    if (ticks % every === 0) steer = decide(g);
     const wasRun = g.phase === 'run';
     step(g, steer);
     g.events.length = 0;
