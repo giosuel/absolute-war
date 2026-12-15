@@ -1,9 +1,11 @@
 # Absolute War
 
-An open-source, ad-free gate shooter for the browser and phones. It is only the gameplay those
-"pick the left or right gate" ads show: your squad runs forward, you steer it through the better
-gate, shoot the gates to improve them, and cancel out the enemy hordes. There is no base building,
-no shop, no currencies, no timers and no tracking. You open it and play.
+An open-source, ad-free squad shooter for the browser and phones. It is only the gameplay those
+mobile game ads show: your squad runs down a road of three lanes and shoots everything ahead. Enemy
+troops stream down the middle lane, and for every two you shoot, one joins you. Upgrade walls
+stand in the side lanes: shoot them down for better weapons or more soldiers, but don't run into one that's
+still standing. Now and then a gate pair spans the road. There is no base building, no shop, no
+currencies, no timers and no tracking. You open it and play.
 
 > **Status:** first playable version: a 60-level campaign over six maps with a boss at the end
 > of every level, and an endless mode that unlocks after level 10. Everything is drawn in code.

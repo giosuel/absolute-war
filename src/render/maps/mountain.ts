@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { rng } from '../../core/rng';
+import { LANE_WIDTH } from '../../game/balance';
 import {
-  GEO, HALF, Parts, Strip, Tiles, assemble, blotches, canvasTexture, cracks, propMaterial, range,
+  GEO, HALF, laneLines, Parts, Strip, Tiles, assemble, blotches, canvasTexture, cracks, propMaterial, range,
 } from './kit';
 import type { MapScene } from './types';
 
 const PERIOD = 140;
-const ROAD_W = 17;
+const ROAD_W = LANE_WIDTH + 3;
 /** Where the shoulder on the right ends and the slope down to the valley begins. */
 const EDGE = HALF + 3.2;
 const VALLEY_Y = -45;
@@ -113,7 +114,7 @@ function pine(p: Parts, r: () => number, x: number, y: number, z: number, s: num
 function roadTexture(): THREE.CanvasTexture {
   return canvasTexture(512, 8, (g, s, r) => {
     const px = s / ROAD_W;
-    const edge = (ROAD_W - 14) / 2;
+    const edge = (ROAD_W - LANE_WIDTH) / 2;
     g.fillStyle = '#626468';
     g.fillRect(0, 0, s, s);
     blotches(g, s, r, 150, ['#6b6d71', '#585a5e', '#717377'], 12, 44, 0.3);
@@ -124,11 +125,11 @@ function roadTexture(): THREE.CanvasTexture {
     g.fillRect(0, 0, edge * px, s);
     g.fillRect(s - edge * px, 0, edge * px, s);
     blotches(g, s, r, 300, ['#6d6964', '#a29c95'], 1, 3, 0.6);
-    // White edge lines and a dashed centre line.
+    // White edge lines and dashed lines between the lanes.
     g.fillStyle = 'rgba(236,238,240,0.8)';
     g.fillRect(edge * px + 0.3 * px, 0, 0.22 * px, s);
     g.fillRect(s - edge * px - 0.52 * px, 0, 0.22 * px, s);
-    for (let y = 0; y < s; y += s / 2) g.fillRect(s / 2 - 0.1 * px, y + 0.5 * px, 0.2 * px, 3 * px);
+    laneLines(g, s, s / 2, px, 'rgba(236,238,240,0.8)');
     // A dusting of snow on the gravel shoulders only.
     g.save();
     g.beginPath();

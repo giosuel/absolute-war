@@ -1,8 +1,8 @@
 import * as B from './balance';
-import type { BossSpec, Level, PanelSpec, PartSpec, PatternSpec } from './level';
+import type { BossSpec, Level, PanelSpec, PartSpec, PatternSpec, Reward } from './level';
 import { apply } from './ops';
 import { rng } from '../core/rng';
-import { damageMultiplier, hitRate, reach, type Weapon, type WeaponKind } from './weapons';
+import { WEAPON_KINDS, damageMultiplier, hitRate, reach, type Weapon, type WeaponKind } from './weapons';
 
 /*
  * The game's rules as a deterministic fixed-step simulation. It knows nothing about rendering:
@@ -15,7 +15,7 @@ import { damageMultiplier, hitRate, reach, type Weapon, type WeaponKind } from '
 
 export interface Panel {
   spec: PanelSpec;
-  /** Current value (shooting changes it); unused for weapon panels. */
+  /** Current value (shooting changes it). */
   value: number;
   x0: number;
   x1: number;
@@ -27,18 +27,27 @@ interface Base {
 }
 
 export type RGates = Base & { kind: 'gates'; left: Panel; right: Panel; chosen?: -1 | 1 };
-export type RHorde = Base & { kind: 'horde'; count: number; start: number; x0: number; x1: number };
+export type RHorde = Base & {
+  kind: 'horde';
+  count: number;
+  start: number;
+  x0: number;
+  x1: number;
+  /** Walking speed towards the squad (0 for hordes that wait). */
+  speed: number;
+  recruit: number;
+};
 export type RBarrel = Base & { kind: 'barrel'; x: number; hp: number; hits: number; exploded: boolean };
-export type RLock = Base & {
-  kind: 'lock';
+export type RWall = Base & {
+  kind: 'wall';
+  side: -1 | 1;
   x0: number;
   x1: number;
   hp: number;
   hits: number;
-  opened: boolean;
-  reward: Panel;
+  reward: Reward;
+  broken: boolean;
 };
-export type RCrate = Base & { kind: 'crate'; x: number; hp: number; hits: number; weapon: WeaponKind; opened: boolean };
 export type RMines = Base & {
   kind: 'mines';
   length: number;
@@ -51,7 +60,7 @@ export type RMines = Base & {
 export type RTurret = Base & { kind: 'turret'; side: -1 | 1; hp: number; hits: number; sharePerSecond: number };
 export type RArtillery = Base & { kind: 'artillery'; x0: number; x1: number; share: number };
 
-export type RObject = RGates | RHorde | RBarrel | RLock | RCrate | RMines | RTurret | RArtillery;
+export type RObject = RGates | RHorde | RBarrel | RWall | RMines | RTurret | RArtillery;
 
 // ---- Boss runtime ----
 
@@ -118,11 +127,10 @@ export interface BossState {
 
 export type GameEvent =
   | { type: 'gate'; side: -1 | 1; text: string; good: boolean; before: number; after: number }
-  | { type: 'weapon'; weapon: Weapon; source: 'crate' | 'lock' | 'gate' | 'upgrade' }
+  | { type: 'weapon'; weapon: Weapon; source: 'wall' | 'upgrade' }
   | { type: 'explode'; d: number; x: number }
   | { type: 'loss'; amount: number; x0: number; x1: number; cause: string }
-  | { type: 'opened'; d: number; x: number; what: 'lock' | 'crate' | 'mines' | 'turret' }
-  | { type: 'reward'; text: string }
+  | { type: 'opened'; d: number; x: number; what: 'wall' | 'mines' | 'turret' }
   | { type: 'melee'; start: boolean }
   | { type: 'boss'; what: 'appear' | 'phase' | 'part' | 'charge' | 'contact' | 'down'; detail?: string }
   | { type: 'strike'; x0: number; x1: number; pattern: string }
@@ -179,7 +187,6 @@ export function coverage(s: Squad, x0: number, x1: number): number {
 
 export function panelText(p: Panel): string {
   const spec = p.spec;
-  if (spec.op === 'weapon') return '';
   const v = Math.round(p.value);
   switch (spec.op) {
     case '+':
@@ -196,18 +203,36 @@ export function panelText(p: Panel): string {
 
 export function panelGood(p: Panel): boolean {
   const spec = p.spec;
-  if (spec.op === 'weapon' || spec.op === 'x') return true;
+  if (spec.op === 'x') return true;
   if (spec.op === '/') return false;
   return spec.op === '+' ? p.value >= 0 : p.value <= 0;
 }
 
 function applyPanel(n: number, p: Panel): number {
-  if (p.spec.op === 'weapon') return n;
   return apply(n, p.spec.op, p.value);
 }
 
 function makePanel(spec: PanelSpec, x0: number, x1: number): Panel {
-  return { spec, value: spec.op === 'weapon' ? 0 : spec.value, x0, x1 };
+  return { spec, value: spec.value, x0, x1 };
+}
+
+/** The x-range of a side lane. */
+export function laneRange(side: -1 | 1): [number, number] {
+  return side < 0 ? [-B.LANE_HALF, -B.LANE_SPLIT] : [B.LANE_SPLIT, B.LANE_HALF];
+}
+
+/** The short text on an upgrade wall. */
+export function rewardText(r: Reward): string {
+  switch (r.kind) {
+    case 'tier':
+      return 'WEAPON +1';
+    case 'weapon':
+      return WEAPON_KINDS[r.weapon].name.toUpperCase();
+    case 'add':
+      return '+' + Math.round(r.value);
+    case 'mul':
+      return '×' + r.value;
+  }
 }
 
 // ---- Setup ----
@@ -224,13 +249,13 @@ export function createGame(level: Level, skill = 1): GameState {
           right: makePanel(o.right, 0, B.LANE_HALF),
         };
       case 'horde':
-        return { ...o, start: o.count, done: false };
+        return { ...o, start: o.count, done: false, speed: o.speed ?? 0, recruit: o.recruit ?? 0 };
       case 'barrel':
         return { ...o, hp: o.hits, done: false, exploded: false };
-      case 'lock':
-        return { ...o, hp: o.hits, done: false, opened: false, reward: makePanel(o.reward, o.x0, o.x1) };
-      case 'crate':
-        return { ...o, hp: o.hits, done: false, opened: false };
+      case 'wall': {
+        const [x0, x1] = laneRange(o.side);
+        return { ...o, x0, x1, hp: o.hits, done: false, broken: false };
+      }
       case 'mines':
         return { ...o, hp: o.hits, done: false };
       case 'turret':
@@ -290,9 +315,42 @@ function lose(g: GameState, share: number, x0: number, x1: number, cause: string
   g.events.push({ type: 'loss', amount, x0, x1, cause });
 }
 
-function grantWeapon(g: GameState, kind: WeaponKind, source: 'crate' | 'lock' | 'gate'): void {
+function grantWeapon(g: GameState, kind: WeaponKind): void {
   g.squad.weapon = { kind, tier: g.squad.weapon.tier };
-  g.events.push({ type: 'weapon', weapon: { ...g.squad.weapon }, source });
+  g.events.push({ type: 'weapon', weapon: { ...g.squad.weapon }, source: 'wall' });
+}
+
+function grantReward(g: GameState, w: RWall): void {
+  const s = g.squad;
+  const r = w.reward;
+  switch (r.kind) {
+    case 'tier':
+      s.weapon = { ...s.weapon, tier: s.weapon.tier + 1 };
+      g.events.push({ type: 'weapon', weapon: { ...s.weapon }, source: 'wall' });
+      break;
+    case 'weapon':
+      grantWeapon(g, r.weapon);
+      break;
+    case 'add':
+    case 'mul': {
+      const before = s.n;
+      s.n = r.kind === 'add' ? s.n + r.value : s.n * r.value;
+      g.events.push({ type: 'gate', side: w.side, text: rewardText(r), good: true, before, after: s.n });
+      break;
+    }
+  }
+}
+
+/**
+ * Stream enemies near the squad walk towards it; they queue up at its front during a fight, and
+ * the ones it has passed walk on behind it.
+ */
+function walk(g: GameState, dt: number): void {
+  for (const o of g.objects) {
+    if (o.kind !== 'horde' || o.speed === 0 || o === g.melee) continue;
+    if (o.d - g.dist > B.STREAM_WAKE) continue;
+    o.d = o.done ? o.d - o.speed * dt : Math.max(g.dist, o.d - o.speed * dt);
+  }
 }
 
 function runStep(g: GameState, dt: number): void {
@@ -308,6 +366,7 @@ function runStep(g: GameState, dt: number): void {
     g.events.push({ type: 'weapon', weapon: { ...s.weapon }, source: 'upgrade' });
   }
 
+  walk(g, dt);
   fireAtObjects(g, dt);
 
   // Turrets fire into the squad while it approaches them.
@@ -350,19 +409,31 @@ function reach_(g: GameState, o: RObject): void {
       const side = s.x < 0 ? -1 : 1;
       const p = side < 0 ? o.left : o.right;
       const before = s.n;
-      if (p.spec.op === 'weapon') grantWeapon(g, p.spec.weapon, 'gate');
-      else s.n = applyPanel(s.n, p);
+      s.n = applyPanel(s.n, p);
       g.events.push({ type: 'gate', side, text: panelText(p), good: panelGood(p), before, after: s.n });
       o.chosen = side;
       o.done = true;
       break;
     }
-    case 'horde':
-      if (o.count >= 1 && coverage(s, o.x0, o.x1) > 0) {
+    case 'horde': {
+      const cov = o.count >= 1 ? coverage(s, o.x0, o.x1) : 0;
+      if (cov >= 0.999) {
+        // Head on: the squad stops and fights it out.
         g.melee = o;
         g.events.push({ type: 'melee', start: true });
-      } else o.done = true;
+        break;
+      }
+      if (cov > 0) {
+        // A glancing clash while changing lanes: only the soldiers on its band fight, and the
+        // squad keeps running.
+        const n = Math.min(o.count, s.n * cov);
+        o.count -= n;
+        s.n -= n;
+        g.events.push({ type: 'loss', amount: n, x0: o.x0, x1: o.x1, cause: 'clash' });
+      }
+      o.done = true;
       break;
+    }
     case 'barrel':
       if (!o.exploded && coverage(s, o.x - 1, o.x + 1) > 0) {
         explode(g, o);
@@ -370,15 +441,8 @@ function reach_(g: GameState, o: RObject): void {
       }
       o.done = true;
       break;
-    case 'lock':
-      if (o.opened && o.reward.spec.op !== 'weapon' && s.x >= o.x0 && s.x <= o.x1) {
-        const before = s.n;
-        s.n = applyPanel(s.n, o.reward);
-        g.events.push({ type: 'gate', side: s.x < 0 ? -1 : 1, text: panelText(o.reward), good: true, before, after: s.n });
-      }
-      o.done = true;
-      break;
-    case 'crate':
+    case 'wall':
+      if (!o.broken) lose(g, B.WALL_CRASH_SHARE * (o.hp / o.hits), o.x0, o.x1, 'wall');
       o.done = true;
       break;
     case 'mines':
@@ -416,10 +480,8 @@ function targetRange(o: RObject, g: GameState): [number, number] | null {
       return o.count >= 1 ? [o.x0, o.x1] : null;
     case 'barrel':
       return o.exploded ? null : [o.x - 0.9, o.x + 0.9];
-    case 'lock':
-      return o.opened ? (o.reward.spec.op === 'weapon' ? null : [o.x0, o.x1]) : [o.x0, o.x1];
-    case 'crate':
-      return o.opened ? null : [o.x - 1, o.x + 1];
+    case 'wall':
+      return o.broken ? null : [o.x0, o.x1];
     case 'mines':
       return o.hp > 0 ? [o.x0, o.x1] : null;
     case 'turret':
@@ -430,18 +492,30 @@ function targetRange(o: RObject, g: GameState): [number, number] | null {
   }
 }
 
-/** Splits the squad's fire into columns; each column hits the nearest thing in front of it. */
-function fireAtObjects(g: GameState, dt: number): void {
-  const s = g.squad;
+/** What one fire column aims at: an object (or one of a gate pair's panels), or nothing. */
+export interface ColumnTarget {
+  object: RObject | null;
+  panel: Panel | null;
+  /** Distance ahead of the squad, or FIRE_RANGE when the column has nothing to hit. */
+  ahead: number;
+}
+
+/** The squad's fire columns: where the leftmost starts and how wide each is, in world x. */
+export function fireColumns(s: Squad): { left: number; width: number } {
   const w = footprint(s.n);
   const r = reach(s.weapon);
-  const left = s.x - w / 2 - r;
-  const colW = (w + 2 * r) / B.FIRE_COLUMNS;
-  const dps = (s.n * B.DAMAGE_PER_SOLDIER * damageMultiplier(s.weapon) * g.skill) / B.FIRE_COLUMNS;
-  const hits = (hitRate(s.weapon) * g.skill * dt) / B.FIRE_COLUMNS;
+  return { left: s.x - w / 2 - r, width: (w + 2 * r) / B.FIRE_COLUMNS };
+}
 
+/**
+ * Splits the squad's fire into columns; each column aims at the nearest thing in front of it.
+ * The renderer draws the bolts from the same answer, so what you see is what gets hit.
+ */
+export function aimColumns(g: GameState): ColumnTarget[] {
+  const { left, width } = fireColumns(g.squad);
+  const out: ColumnTarget[] = [];
   for (let c = 0; c < B.FIRE_COLUMNS; c++) {
-    const cx = left + (c + 0.5) * colW;
+    const cx = left + (c + 0.5) * width;
     let best: RObject | null = null;
     let bestPanel: Panel | null = null;
     let bestD = Infinity;
@@ -465,12 +539,18 @@ function fireAtObjects(g: GameState, dt: number): void {
         bestD = o.d;
       }
     }
-    if (!best) continue;
-    if (bestPanel) {
-      shootPanel(bestPanel, hits);
-      continue;
-    }
-    hitObject(g, best, dps * dt, hits);
+    out.push({ object: best, panel: bestPanel, ahead: best ? Math.max(0, bestD - g.dist) : B.FIRE_RANGE });
+  }
+  return out;
+}
+
+function fireAtObjects(g: GameState, dt: number): void {
+  const s = g.squad;
+  const dps = (s.n * B.DAMAGE_PER_SOLDIER * damageMultiplier(s.weapon) * g.skill) / B.FIRE_COLUMNS;
+  const hits = (hitRate(s.weapon) * g.skill * dt) / B.FIRE_COLUMNS;
+  for (const t of aimColumns(g)) {
+    if (t.panel) shootPanel(t.panel, hits);
+    else if (t.object) hitObject(g, t.object, dps * dt, hits);
   }
 }
 
@@ -482,33 +562,24 @@ function shootPanel(p: Panel, hits: number): void {
 
 function hitObject(g: GameState, o: RObject, damage: number, hits: number): void {
   switch (o.kind) {
-    case 'horde':
-      o.count = Math.max(0, o.count - damage);
+    case 'horde': {
+      const killed = Math.min(o.count, damage);
+      o.count -= killed;
+      g.squad.n += killed * o.recruit;
       if (o.count < 1 && g.melee !== o) o.done = true;
       break;
+    }
     case 'barrel':
       o.hp -= hits;
       if (o.hp <= 0) explode(g, o);
       break;
-    case 'lock':
-      if (o.opened) {
-        shootPanel(o.reward, hits);
-        break;
-      }
+    case 'wall':
       o.hp -= hits;
       if (o.hp <= 0) {
-        o.opened = true;
-        g.events.push({ type: 'opened', d: o.d, x: (o.x0 + o.x1) / 2, what: 'lock' });
-        if (o.reward.spec.op === 'weapon') grantWeapon(g, o.reward.spec.weapon, 'lock');
-        else g.events.push({ type: 'reward', text: panelText(o.reward) });
-      }
-      break;
-    case 'crate':
-      o.hp -= hits;
-      if (o.hp <= 0) {
-        o.opened = true;
-        g.events.push({ type: 'opened', d: o.d, x: o.x, what: 'crate' });
-        grantWeapon(g, o.weapon, 'crate');
+        o.hp = 0;
+        o.broken = true;
+        g.events.push({ type: 'opened', d: o.d, x: (o.x0 + o.x1) / 2, what: 'wall' });
+        grantReward(g, o);
       }
       break;
     case 'mines':
@@ -611,6 +682,21 @@ function bossDown(g: GameState, clean: boolean): void {
   g.events.push({ type: 'boss', what: 'down' });
   g.phase = 'won';
   g.events.push({ type: 'end', won: true });
+}
+
+/** How far each fire column's bolts fly during a boss fight: to an add, to the boss, or out. */
+export function bossColumnReach(g: GameState): number[] {
+  const b = g.boss!;
+  const { left, width } = fireColumns(g.squad);
+  const out: number[] = [];
+  for (let c = 0; c < B.FIRE_COLUMNS; c++) {
+    const cx = left + (c + 0.5) * width;
+    const add = b.adds.find((a) => a.count > 0 && cx >= a.x0 && cx <= a.x1 && a.ahead <= B.FIRE_RANGE);
+    if (add) out.push(add.ahead);
+    else if (!b.dead && Math.abs(cx - b.cx) <= b.spec.halfWidth) out.push(Math.min(B.FIRE_RANGE, b.ahead));
+    else out.push(B.FIRE_RANGE);
+  }
+  return out;
 }
 
 function fireAtBoss(g: GameState, dt: number): void {

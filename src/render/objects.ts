@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { LANE_HALF } from '../game/balance';
-import type { RBarrel, RCrate, RLock, RMines, RTurret } from '../game/sim';
-import { panelText } from '../game/sim';
-import { WEAPON_KINDS } from '../game/weapons';
-import { GateView } from './gates';
+import type { RBarrel, RMines, RTurret, RWall } from '../game/sim';
+import { rewardText } from '../game/sim';
 import { TextLabel } from './label';
 import { clock } from './soldiers';
 
@@ -73,84 +71,60 @@ export class BarrelView implements ObjectView {
   }
 }
 
-export class LockView implements ObjectView {
+/**
+ * An upgrade wall across a side lane: a barrier with a hit counter and a progress bar, and the
+ * reward written above it. It bursts apart when it breaks.
+ */
+export class WallView implements ObjectView {
   readonly group = new THREE.Group();
-  private vault = new THREE.Group();
+  private wall = new THREE.Group();
   private label = new TextLabel(3, 1.2);
-  private reward = new TextLabel(3.6, 1.4);
+  private reward = new TextLabel(5, 1.5);
   private bar: Progress;
-  private gate: GateView | null = null;
-  private opened = false;
-  constructor(private o: RLock) {
-    const w = o.x1 - o.x0 - 0.6;
-    const steel = new THREE.MeshStandardMaterial({ color: '#4a4f57', metalness: 0.8, roughness: 0.35 });
-    const door = new THREE.Mesh(new THREE.BoxGeometry(w, 2.8, 0.8), steel);
-    door.position.y = 1.4;
-    const stripes = new THREE.Mesh(new THREE.BoxGeometry(w + 0.05, 0.3, 0.85), new THREE.MeshStandardMaterial({ color: '#e0b11a', roughness: 0.6 }));
-    stripes.position.y = 0.35;
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.12, 6, 16), glow('#ffb12a', 1.6));
-    wheel.position.set(0, 1.6, 0.45);
-    this.vault.add(door, stripes, wheel);
-    this.bar = new Progress(w * 0.8, '#ffc23a');
-    this.bar.group.position.set(0, 3.15, 0.45);
-    this.label.mesh.position.set(0, 3.95, 0.45);
-    this.reward.mesh.position.set(0, 5.1, 0.45);
-    this.vault.add(this.bar.group, this.label.mesh, this.reward.mesh);
-    this.group.add(this.vault);
+  private core: THREE.Mesh;
+  constructor(private o: RWall) {
+    const w = o.x1 - o.x0 - 0.4;
+    const power = o.reward.kind === 'tier' || o.reward.kind === 'weapon';
+    const tint = power ? '#ffb12a' : '#38d6ff';
+    const steel = new THREE.MeshStandardMaterial({ color: '#3d434c', metalness: 0.75, roughness: 0.4 });
+    // Two pylons and an energy pane between them, with a steel base.
+    for (const x of [-w / 2, w / 2]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.2, 0.7), steel);
+      post.position.set(x, 1.6, 0);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.76), glow(tint, 2));
+      cap.position.set(x, 3.25, 0);
+      this.wall.add(post, cap);
+    }
+    const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, 0.9), steel);
+    base.position.y = 0.25;
+    const stripes = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, 0.14, 0.92), new THREE.MeshStandardMaterial({ color: '#e0b11a', roughness: 0.6 }));
+    stripes.position.y = 0.42;
+    this.core = new THREE.Mesh(
+      new THREE.BoxGeometry(w - 0.5, 2.5, 0.25),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(0.9), transparent: true, opacity: 0.55, depthWrite: false }),
+    );
+    this.core.position.y = 1.75;
+    this.wall.add(base, stripes, this.core);
+    this.bar = new Progress(w * 0.8, tint);
+    this.bar.group.position.set(0, 3.65, 0.45);
+    this.label.mesh.position.set(0, 1.75, 0.3);
+    this.reward.mesh.position.set(0, 4.6, 0.45);
+    this.wall.add(this.bar.group, this.label.mesh, this.reward.mesh);
+    this.group.add(this.wall);
     this.group.position.x = (o.x0 + o.x1) / 2;
-    const spec = o.reward.spec;
-    this.reward.set(spec.op === 'weapon' ? WEAPON_KINDS[spec.weapon].name.toUpperCase() : panelText(o.reward), '#ffe08a', 80);
+    this.reward.set(rewardText(o.reward), power ? '#ffe08a' : '#c9f4ff', 80);
   }
-  update(dt: number): void {
+  update(): void {
     const o = this.o;
-    if (o.opened && !this.opened) {
-      this.opened = true;
-      this.vault.visible = false;
-      if (o.reward.spec.op !== 'weapon') {
-        this.gate = new GateView(o.reward);
-        this.gate.group.position.x = 0;
-        this.group.add(this.gate.group);
-      }
-    }
-    if (!this.opened) {
-      this.label.set(String(Math.max(0, Math.ceil(o.hp))), '#ffffff', 80);
-      this.bar.set(o.hp / o.hits);
-      (this.vault.children[2] as THREE.Mesh).rotation.z = clock.value * 2;
-    }
-    this.gate?.update(dt);
+    this.group.visible = !o.broken;
+    if (o.broken) return;
+    this.label.set(String(Math.max(0, Math.ceil(o.hp))), '#ffffff', 96);
+    this.bar.set(o.hp / o.hits);
+    (this.core.material as THREE.MeshBasicMaterial).opacity = 0.4 + 0.15 * Math.sin(clock.value * 4);
   }
   dispose(): void {
     this.label.dispose();
     this.reward.dispose();
-    this.gate?.dispose();
-    disposeGroup(this.group);
-  }
-}
-
-export class CrateView implements ObjectView {
-  readonly group = new THREE.Group();
-  private box: THREE.Mesh;
-  private label = new TextLabel(4.4, 1.6);
-  private count = new TextLabel(2, 1);
-  constructor(private o: RCrate) {
-    this.box = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.2, 1.5), new THREE.MeshStandardMaterial({ color: '#46552f', roughness: 0.7 }));
-    this.box.position.y = 0.8;
-    const edge = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.12, 1.56), glow('#ffc23a', 2));
-    edge.position.y = 1.36;
-    this.label.mesh.position.set(0, 2.9, 0);
-    this.count.mesh.position.set(0, 1.85, 0.8);
-    this.label.set(WEAPON_KINDS[o.weapon].name.toUpperCase(), '#ffe08a', 70);
-    this.group.add(this.box, edge, this.label.mesh, this.count.mesh);
-    this.group.position.x = o.x;
-  }
-  update(): void {
-    this.group.visible = !this.o.opened;
-    this.box.rotation.y = Math.sin(clock.value * 1.5) * 0.25;
-    this.count.set(String(Math.max(0, Math.ceil(this.o.hp))), '#ffffff', 80);
-  }
-  dispose(): void {
-    this.label.dispose();
-    this.count.dispose();
     disposeGroup(this.group);
   }
 }

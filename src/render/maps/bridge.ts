@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { rng } from '../../core/rng';
+import { LANE_WIDTH } from '../../game/balance';
 import {
-  GEO, HALF, LENGTH, NEAR_Z, Parts, Strip, Tiles, assemble, beam, blotches, canvasTexture, cracks, propMaterial, range,
+  GEO, HALF, laneLines, LENGTH, NEAR_Z, Parts, Strip, Tiles, assemble, beam, blotches, canvasTexture, cracks, propMaterial, range,
 } from './kit';
 import type { MapScene } from './types';
 
@@ -14,7 +15,7 @@ const DECK = HALF + 3;
 export function buildBridge(): MapScene {
   const group = new THREE.Group();
 
-  const road = new Strip(roadTexture(), new THREE.MeshStandardMaterial({ roughness: 0.9 }), 14, 14);
+  const road = new Strip(roadTexture(), new THREE.MeshStandardMaterial({ roughness: 0.9 }), LANE_WIDTH, 14);
   // Raised walkways between the kerb and the railing, one strip per side sharing a texture.
   const walkTex = walkTexture();
   const walks = [-1, 1].map((side) => new Strip(walkTex, new THREE.MeshStandardMaterial({ roughness: 0.95 }), 2.5, 6, side * (HALF + 1.75), 0.205, 2.5));
@@ -141,7 +142,7 @@ function crane(p: Parts, x: number, y: number, z: number, side: number, colour: 
 
 function roadTexture(): THREE.CanvasTexture {
   return canvasTexture(512, 5, (g, s, r) => {
-    const px = s / 14;
+    const px = s / LANE_WIDTH;
     g.fillStyle = '#5a6066';
     g.fillRect(0, 0, s, s);
     blotches(g, s, r, 160, ['#62686e', '#50565c', '#6a7076'], 12, 46, 0.3);
@@ -152,13 +153,12 @@ function roadTexture(): THREE.CanvasTexture {
     g.fillRect(0, s * 0.5 - 3, s, 6);
     g.fillStyle = '#8a8f92';
     g.fillRect(0, s * 0.5 + 3, s, 2);
-    // Lane lines: solid white edges and a dashed centre line, kept faint so they don't compete
+    // Lane lines: solid white edges and dashed lines between the lanes, kept faint so they don't compete
     // with gates and markers.
     g.fillStyle = 'rgba(232,234,234,0.7)';
     g.fillRect(0.35 * px, 0, 0.22 * px, s);
     g.fillRect(s - 0.57 * px, 0, 0.22 * px, s);
-    g.fillStyle = 'rgba(232,234,234,0.5)';
-    for (let y = 0; y < s; y += s / 2) g.fillRect(7 * px - 0.1 * px, y + 1 * px, 0.2 * px, 3.5 * px);
+    laneLines(g, s, s / 2, px, 'rgba(232,234,234,0.6)', 0.2, 3.5);
   });
 }
 

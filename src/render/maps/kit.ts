@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng } from '../../core/rng';
-import { LANE_WIDTH } from '../../game/balance';
+import { LANE_SPLIT, LANE_WIDTH } from '../../game/balance';
 import type { MapScene } from './types';
 
 /*
@@ -16,6 +16,18 @@ export const NEAR_Z = 30;
 export const FAR_Z = -310;
 export const LENGTH = NEAR_Z - FAR_Z;
 export const HALF = LANE_WIDTH / 2;
+
+/**
+ * Paints the dashed lines between the three lanes into a road texture: `centre` is the road's
+ * centre in px, `px` the px per world unit, and the dashes repeat `repeats` times per tile.
+ */
+export function laneLines(g: CanvasRenderingContext2D, s: number, centre: number, px: number, colour: string, width = 0.2, dash = 3, repeats = 2): void {
+  g.fillStyle = colour;
+  for (const side of [-1, 1]) {
+    const x = centre + side * LANE_SPLIT * px - (width / 2) * px;
+    for (let y = 0; y < s; y += s / repeats) g.fillRect(x, y + 0.5 * px, width * px, dash * px);
+  }
+}
 
 export type Rand = () => number;
 

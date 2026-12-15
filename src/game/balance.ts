@@ -3,11 +3,13 @@
  * balance tests all read from this file, so changing a number here changes the game everywhere.
  */
 
-/** Lane width in world units; x runs from -LANE_HALF to +LANE_HALF. */
-export const LANE_WIDTH = 14;
+/** Road width in world units; x runs from -LANE_HALF to +LANE_HALF. */
+export const LANE_WIDTH = 18;
 export const LANE_HALF = LANE_WIDTH / 2;
+/** The road has three lanes of equal width: the middle one is |x| < LANE_SPLIT. */
+export const LANE_SPLIT = LANE_WIDTH / 6;
 
-/** The squad's widest footprint: narrower than a gate panel, so any squad can steer. */
+/** The squad's widest footprint: narrower than one lane, so any squad fits into a side lane. */
 export const SQUAD_MAX_WIDTH = 5.5;
 /** Footprint width per √soldier while the squad is small. */
 export const SQUAD_WIDTH_PER_ROOT = 0.8;
@@ -43,14 +45,26 @@ export const BARREL_SQUAD_SHARE = 0.2;
 
 /** Turrets fire while the squad is within this distance in front of them. */
 export const TURRET_RANGE = 45;
-/** Where a turret can be hit: the outer part of the lane on its side. */
-export const TURRET_HIT_INNER = 4.2;
+/** Where a turret can be hit: the side lane on its side. */
+export const TURRET_HIT_INNER = LANE_SPLIT;
+
+/** Stream enemies start walking towards the squad when it is this close, at this speed. */
+export const STREAM_WAKE = 70;
+export const STREAM_SPEED = 4;
+/** Soldiers that join the squad for each stream enemy it shoots. */
+export const RECRUIT_SHARE = 0.5;
+
+/** Running into an upgrade wall that still stands costs this share of the overlapping soldiers. */
+export const WALL_CRASH_SHARE = 0.3;
+/** Soldiers (as a share of the squad) a weapon change or tier is worth to the bot. */
+export const TIER_VALUE = 1.25;
+export const WEAPON_VALUE = 1.3;
 
 /** Artillery marks are visible this far ahead of the squad before they land. */
 export const ARTILLERY_WARNING = 22;
 
-/** Automatic weapon upgrades happen at these shares of the level's length. */
-export const AUTO_UPGRADES = [0.3, 0.65];
+/** Automatic weapon upgrades happen at these shares of the level's length; walls give the rest. */
+export const AUTO_UPGRADES = [0.5];
 /** Each weapon tier multiplies damage by this and adds this many volleys per second. */
 export const TIER_DAMAGE = 1.25;
 export const TIER_RATE = 1;
@@ -80,10 +94,18 @@ export const CHARGE_TIME = 3;
 /** Phase transitions: the boss can't be hurt for this long and pending attacks are cancelled. */
 export const PHASE_TRANSITION = 1.5;
 
-/** Bot skill used to prove levels can be won: share of the ideal fire that lands. */
-export const TYPICAL_SKILL = 0.8;
-/** The typical bot must finish with at least this share of the squad it brought to the boss. */
+/**
+ * The player the levels are tuned for, played by the bot: the share of the ideal fire that lands,
+ * and how often it changes its mind (a person reacts in about half a second, not every tick).
+ */
+export const TYPICAL_SKILL = 0.7;
+export const TYPICAL_REACTION = 0.5;
+/**
+ * The typical bot must finish with at least MIN_SURVIVAL of the squad it brought to the boss, and
+ * the boss must cost it more than 1 - MAX_SURVIVAL: a boss that takes nothing is no fight.
+ */
 export const MIN_SURVIVAL = 0.2;
+export const MAX_SURVIVAL = 0.55;
 
 /** How many levels the campaign has, and how many maps (10 levels each). */
 export const CAMPAIGN_LEVELS = 60;

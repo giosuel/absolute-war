@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../src/game/ops';
-import { coverage, createGame, footprint, step } from '../src/game/sim';
+import { aimColumns, coverage, createGame, fireColumns, footprint, step } from '../src/game/sim';
 import type { Level } from '../src/game/level';
 import { bossFor } from '../src/game/bosses';
-import { SQUAD_MAX_WIDTH } from '../src/game/balance';
+import { FIRE_RANGE, LANE_SPLIT, RECRUIT_SHARE, SQUAD_MAX_WIDTH } from '../src/game/balance';
 
 function level(objects: Level['objects'], start = 20): Level {
   return { number: 1, mode: 'campaign', seed: 1, map: 0, mapLevel: 0, start, length: 100, objects, boss: bossFor(0, 0, 5) };
@@ -21,7 +21,8 @@ describe('rules', () => {
 
   test('the squad never gets wider than a gate', () => {
     expect(footprint(1e12)).toBe(SQUAD_MAX_WIDTH);
-    expect(SQUAD_MAX_WIDTH).toBeLessThan(7);
+    // ...and it always fits into one of the three lanes.
+    expect(SQUAD_MAX_WIDTH).toBeLessThan(2 * LANE_SPLIT);
   });
 
   test('the squad passes through the gate on its side', () => {
@@ -56,5 +57,66 @@ describe('rules', () => {
     const g = createGame(level([{ kind: 'artillery', d: 10, x0: -7, x1: 7, share: 0.9 }], 1000));
     while (g.dist < 11) step(g, 0);
     expect(g.squad.n).toBeCloseTo(650);
+  });
+
+  test('stream enemies walk towards the squad, and shooting them recruits soldiers', () => {
+    const g = createGame(level([{ kind: 'horde', d: 60, count: 10, x0: -3, x1: 3, speed: 4, recruit: RECRUIT_SHARE }], 200));
+    step(g, 0);
+    const o = g.objects[0];
+    expect(o.d).toBeLessThan(60);
+    for (let i = 0; i < 600 && !o.done; i++) step(g, 0);
+    // 200 soldiers shoot all ten before they arrive: five join.
+    expect(g.squad.n).toBeGreaterThan(204);
+    expect(g.squad.n).toBeLessThanOrEqual(205);
+  });
+
+  test('a squad in a side lane lets the stream pass', () => {
+    const g = createGame(level([{ kind: 'horde', d: 30, count: 1000, x0: -3, x1: 3, speed: 4, recruit: 0.5 }], 20));
+    g.squad.x = 6;
+    for (let i = 0; i < 400; i++) step(g, 6);
+    expect(g.squad.n).toBe(20);
+    expect(g.objects[0].done).toBe(true);
+  });
+
+  test('breaking a wall gives its reward; running into a standing one costs soldiers', () => {
+    const broken = createGame(level([{ kind: 'wall', d: 40, side: 1, hits: 5, reward: { kind: 'mul', value: 2 } }], 20));
+    broken.squad.x = 6;
+    while (broken.dist < 41) step(broken, 6);
+    expect(broken.squad.n).toBe(40);
+    const crash = createGame(level([{ kind: 'wall', d: 5, side: 1, hits: 500, reward: { kind: 'tier' } }], 100));
+    crash.squad.x = 6;
+    while (crash.dist < 6) step(crash, 6);
+    expect(crash.squad.n).toBeLessThan(75);
+    expect(crash.squad.weapon.tier).toBe(0);
+  });
+
+  test('a wall in the other lane is out of reach', () => {
+    const g = createGame(level([{ kind: 'wall', d: 40, side: -1, hits: 5, reward: { kind: 'tier' } }], 20));
+    g.squad.x = 6;
+    while (g.dist < 41) step(g, 6);
+    expect(g.squad.weapon.tier).toBe(0);
+    expect(g.squad.n).toBe(20);
+  });
+
+  test('each fire column stops at what is in front of it, not at the nearest thing anywhere', () => {
+    const g = createGame(
+      level([
+        { kind: 'wall', d: 15, side: -1, hits: 50, reward: { kind: 'tier' } },
+        { kind: 'horde', d: 30, count: 100, x0: -2.6, x1: 2.6 },
+      ]),
+    );
+    g.squad.n = 2000;
+    g.squad.x = -4;
+    const { left, width } = fireColumns(g.squad);
+    const aims = aimColumns(g);
+    aims.forEach((t, c) => {
+      const cx = left + (c + 0.5) * width;
+      if (cx < -LANE_SPLIT) expect(t.ahead).toBe(15);
+      else if (cx > -2.6 && cx < 2.6) expect(t.ahead).toBe(30);
+    });
+    expect(aims.some((t) => t.ahead === 30)).toBe(true);
+    // Once the wall is down, its columns fly on to the full range.
+    g.objects[0].done = true;
+    expect(aimColumns(g)[0].ahead).toBe(FIRE_RANGE);
   });
 });

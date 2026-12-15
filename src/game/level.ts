@@ -4,7 +4,9 @@ import type { WeaponKind } from './weapons';
 /*
  * A level is plain data: where every obstacle stands along the road and what it does. The
  * generator writes it from a seed, the simulation plays it, and the renderer draws it. Distances
- * (`d`) are measured along the road from the start; x runs across the lane (-7 … +7).
+ * (`d`) are measured along the road from the start; x runs across the road (-9 … +9), which is
+ * split into three lanes: the middle one (|x| < 3), where the enemy stream walks, and two side
+ * lanes, where the upgrade walls stand.
  */
 
 export type Mode = 'campaign' | 'endless';
@@ -16,24 +18,31 @@ export interface GateSpec {
   step: number;
 }
 
-export interface WeaponGateSpec {
-  op: 'weapon';
-  weapon: WeaponKind;
-}
+export type PanelSpec = GateSpec;
 
-export type PanelSpec = GateSpec | WeaponGateSpec;
+/** What breaking an upgrade wall gives. */
+export type Reward =
+  | { kind: 'tier' }
+  | { kind: 'weapon'; weapon: WeaponKind }
+  | { kind: 'add'; value: number }
+  | { kind: 'mul'; value: number };
 
 export type LevelObject =
   /** Two gates side by side, left over x < 0 and right over x > 0. */
   | { kind: 'gates'; d: number; left: PanelSpec; right: PanelSpec }
-  /** Enemy soldiers over [x0, x1]. They cancel out against the squad if it runs into them. */
-  | { kind: 'horde'; d: number; count: number; x0: number; x1: number }
+  /**
+   * Enemy soldiers over [x0, x1]. They cancel out against the squad if it runs into them. Stream
+   * groups walk towards the squad at `speed` once it comes near, and each one the squad shoots
+   * adds `recruit` soldiers to it.
+   */
+  | { kind: 'horde'; d: number; count: number; x0: number; x1: number; speed?: number; recruit?: number }
   /** Shoot it to blow up the hordes behind it; running into it costs soldiers. */
   | { kind: 'barrel'; d: number; x: number; hits: number }
-  /** A commitment lock: opens only after `hits` volleys, then gives its reward. */
-  | { kind: 'lock'; d: number; x0: number; x1: number; hits: number; reward: PanelSpec }
-  /** A weapon crate: shoot it open to get the weapon for the rest of the level. */
-  | { kind: 'crate'; d: number; x: number; hits: number; weapon: WeaponKind }
+  /**
+   * An upgrade wall across one side lane: `hits` volleys break it and give the reward. Running
+   * into it while it still stands costs soldiers.
+   */
+  | { kind: 'wall'; d: number; side: -1 | 1; hits: number; reward: Reward }
   /** A minefield from d to d + length over [x0, x1]; shooting clears it. */
   | { kind: 'mines'; d: number; length: number; x0: number; x1: number; hits: number; share: number }
   /** A turret beside the lane that fires into the squad until it is shot down. */

@@ -1,18 +1,17 @@
 import * as B from './balance';
 import { apply } from './ops';
-import { coverage, createGame, footprint, step, type GameState, type Panel, type RObject } from './sim';
+import { coverage, createGame, footprint, step, type GameState, type Panel, type RObject, type RWall } from './sim';
 import type { Level } from './level';
 import { damageMultiplier, hitRate } from './weapons';
 
 /*
  * A bot that plays the game through the same simulation as the player. The level generator uses
  * it to prove every level can be won and to tune boss HP; the browser can run it too
- * (`?autopilot`). It decides ten times a second, which also stands in for a human's reaction
- * time, and its skill is the share of its fire that lands.
+ * (`?bot`). It decides every `reaction` seconds, which stands in for a person's reaction time,
+ * and its skill is the share of its fire that lands.
  */
 
 const CANDIDATES = 29;
-const DECIDE_EVERY = 6;
 
 function candidates(g: GameState): number[] {
   const half = B.LANE_HALF - footprint(g.squad.n) / 2;
@@ -33,8 +32,22 @@ function panelValueAfterFire(g: GameState, p: Panel, seconds: number): number {
 }
 
 function panelResult(n: number, p: Panel, value: number): number {
-  if (p.spec.op === 'weapon') return n * 1.3; // a better weapon is worth about this much
   return apply(n, p.spec.op, value);
+}
+
+/** What breaking a wall is worth, in soldiers after it. */
+function rewardResult(n: number, w: RWall): number {
+  const r = w.reward;
+  switch (r.kind) {
+    case 'tier':
+      return n * B.TIER_VALUE;
+    case 'weapon':
+      return n * B.WEAPON_VALUE;
+    case 'add':
+      return n + r.value;
+    case 'mul':
+      return n * r.value;
+  }
 }
 
 /** Rough squad size after the next stretch of road if the squad holds x. */
@@ -42,12 +55,15 @@ function runScore(g: GameState, x: number): number {
   const s = at(g, x);
   let n = g.squad.n;
   let seenGate = false;
+  // Fire spent on nearer enemies isn't there for the ones behind them.
+  const spent = { fire: 0 };
   const upcoming = g.objects
     .filter((o) => !o.done && o.d >= g.dist - 0.5 && o.d - g.dist <= B.FIRE_RANGE + 4)
     .sort((a, b) => a.d - b.d);
   for (const o of upcoming) {
-    const t = Math.max(0, (o.d - g.dist) / B.RUN_SPEED);
-    n = objectEffect(g, o, s, n, t, seenGate);
+    const closing = B.RUN_SPEED + (o.kind === 'horde' && o.d - g.dist <= B.STREAM_WAKE ? o.speed : 0);
+    const t = Math.max(0, (o.d - g.dist) / closing);
+    n = objectEffect(g, o, s, n, t, seenGate, spent);
     if (o.kind === 'gates') seenGate = true;
     if (n < 1) return -1e9;
   }
@@ -61,6 +77,7 @@ function objectEffect(
   n: number,
   t: number,
   seenGate: boolean,
+  spent: { fire: number },
 ): number {
   const fire = n * B.DAMAGE_PER_SOLDIER * damageMultiplier(g.squad.weapon) * g.skill;
   const hits = hitRate(g.squad.weapon) * g.skill * t;
@@ -73,23 +90,23 @@ function objectEffect(
     case 'horde': {
       const cov = coverage(s, o.x0, o.x1);
       if (cov <= 0) return n;
-      const left = Math.max(0, o.count - fire * t * cov);
-      return n - left;
+      const shot = Math.min(o.count, Math.max(0, fire * t * cov - spent.fire));
+      spent.fire += shot;
+      const left = o.count - shot;
+      // Head on it's a fight to the end; a glancing clash only costs the soldiers on its band.
+      return n + shot * o.recruit - (cov >= 0.999 ? left : Math.min(left, n * cov));
     }
     case 'barrel':
       if (o.exploded) return n;
       if (hits * coverage(s, o.x - 0.9, o.x + 0.9) >= o.hp) return n * 1.05; // blowing it up helps
       return n - n * B.BARREL_SQUAD_SHARE * coverage(s, o.x - 3, o.x + 3);
-    case 'lock': {
+    case 'wall': {
       const cov = coverage(s, o.x0, o.x1);
-      if (o.opened || hits * cov >= o.hp) {
-        if (o.reward.spec.op === 'weapon') return n * 1.3;
-        return s.x >= o.x0 && s.x <= o.x1 ? panelResult(n, o.reward, o.reward.value) : n;
-      }
-      return n;
+      if (cov <= 0) return n;
+      if (o.broken) return n;
+      if (hits * cov >= o.hp) return rewardResult(n, o);
+      return n - n * B.WALL_CRASH_SHARE * (o.hp / o.hits) * cov;
     }
-    case 'crate':
-      return !o.opened && hits * coverage(s, o.x - 1, o.x + 1) >= o.hp ? n * 1.2 : n;
     case 'mines': {
       const cov = coverage(s, o.x0, o.x1);
       const left = Math.max(0, o.hp - hits * cov) / o.hits;
@@ -150,8 +167,12 @@ export interface PlayResult {
   bossTime: number;
 }
 
-/** Plays a whole level with the bot. `untilBoss` stops when the boss fight begins. */
-export function play(level: Level, skill: number, untilBoss = false): PlayResult {
+/**
+ * Plays a whole level with the bot. `untilBoss` stops when the boss fight begins; `reaction` is
+ * the time in seconds between its decisions.
+ */
+export function play(level: Level, skill: number, untilBoss = false, reaction = B.TYPICAL_REACTION): PlayResult {
+  const every = Math.max(1, Math.round(reaction / B.TICK));
   const g = createGame(level, skill);
   let steer = 0;
   let ticks = 0;
@@ -159,7 +180,7 @@ export function play(level: Level, skill: number, untilBoss = false): PlayResult
   let bossStart = 0;
   const limit = 60 * 60 * 6;
   while (g.phase !== 'won' && g.phase !== 'lost' && ticks < limit) {
-    if (ticks % DECIDE_EVERY === 0) steer = decide(g);
+    if (ticks % every === 0) steer = decide(g);
     const wasRun = g.phase === 'run';
     step(g, steer);
     g.events.length = 0;
