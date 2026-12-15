@@ -10,6 +10,7 @@ import { Input } from './core/input';
 import { Renderer } from './render/renderer';
 import { Stage } from './render/stage';
 import { clock } from './render/soldiers';
+import { loadTroops } from './render/vat';
 import { MAP_NAMES } from './render/maps';
 import { load, store, type Save } from './app/save';
 import { Sound } from './app/audio';
@@ -28,7 +29,7 @@ const ui = document.querySelector('#ui') as HTMLElement;
 
 const save: Save = load();
 const renderer = new Renderer(canvas);
-const stage = new Stage(renderer, hudRoot, { unitCap: 1100, boltCap: 600, reducedMotion: false });
+const stage = new Stage(renderer, hudRoot, { unitCap: 1000, enemyCap: 800, boltCap: 600, reducedMotion: false });
 const input = new Input(canvas);
 const sound = new Sound();
 
@@ -47,7 +48,8 @@ function applySettings(): void {
   renderer.bloomEnabled = s.quality === 'high';
   renderer.maxPixelRatio = s.quality === 'high' ? 2 : 1;
   renderer.resize();
-  stage.options.unitCap = s.quality === 'high' ? 1100 : 500;
+  stage.options.unitCap = s.quality === 'high' ? 1000 : 450;
+  stage.options.enemyCap = s.quality === 'high' ? 800 : 350;
   stage.options.boltCap = s.quality === 'high' ? 600 : 220;
   stage.options.reducedMotion = s.reducedMotion;
   stage.effects.reduced = s.reducedMotion;
@@ -454,9 +456,12 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 applySettings();
+show('loading', '<div class="dialog"><h2>Deploying…</h2></div>');
+requestAnimationFrame(frame);
+// The soldier models load before the first level; without them the built-in trooper runs.
+await loadTroops();
 startAttract();
 menu();
-requestAnimationFrame(frame);
 
 const params = new URLSearchParams(location.search);
 if (!save.seenIntro && !params.has('nointro')) {
@@ -478,7 +483,7 @@ function skip(d: number): void {
     game.events.length = 0;
   }
 }
-Object.assign(window, { __game: () => game, __screen: () => screen, __start: start, __skip: skip });
+Object.assign(window, { __game: () => game, __screen: () => screen, __start: start, __skip: skip, __stats: () => stage.stats() });
 if (botLevel !== null) {
   setTimeout(() => start(Number(botLevel) || 1, 'campaign'), 100);
   setInterval(() => {

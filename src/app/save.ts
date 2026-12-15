@@ -25,7 +25,8 @@ export interface Save {
 const KEY = 'absolute-war/v1';
 
 function defaults(): Save {
-  const lowEnd = (navigator.hardwareConcurrency ?? 8) <= 4;
+  // Phones and small machines start on low quality; the settings can change it.
+  const lowEnd = (navigator.hardwareConcurrency ?? 8) <= 4 || matchMedia('(pointer: coarse)').matches;
   return {
     unlocked: 1,
     current: 1,

@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /*
+ * The built-in trooper, which stands in when the soldier models (see vat.ts) can't be loaded, and
+ * the uniforms both are dressed in.
+ *
  * A trooper is one low-poly mesh (about 150 triangles) drawn with GPU instancing, so a whole crowd
  * is a single draw call. Walking is done in the vertex shader from the instance id: the CPU never
  * touches individual soldiers after the formation is laid out.

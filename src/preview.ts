@@ -5,13 +5,17 @@
  *                                  the same with a boss model in front, cycling its attacks
  *   &still                         freeze the scroll (for screenshots); &t=12 sets the time
  *   &orbit                         camera circles the boss instead of following the squad
+ *   &n=60 &enemies=40              squad size, and a horde of that many enemies ahead
+ *   &close                         a close-up of the squad; &cam=x,y,z,tx,ty,tz any camera
+ *   &classic                       the built-in trooper instead of the soldier models
  * window.__ready is set once the first frame has rendered.
  */
 import * as THREE from 'three';
 import { bossFor } from './game/bosses';
 import { Renderer } from './render/renderer';
 import { Crowd } from './render/crowd';
-import { clock, trooperGeometry, trooperMaterial, UNIFORMS } from './render/soldiers';
+import { clock, UNIFORMS } from './render/soldiers';
+import { loadTroops, troops } from './render/vat';
 import { MAP_BUILDERS } from './render/maps';
 import { buildBoss } from './render/bosses';
 import type { BossView } from './render/bosses/types';
@@ -28,9 +32,20 @@ const map = MAP_BUILDERS[mapIndex]();
 renderer.applyMap(map);
 renderer.scene.add(map.group);
 
-const squad = new Crowd(trooperGeometry(), trooperMaterial(UNIFORMS[mapIndex] ?? UNIFORMS[0]), 200, 5.5, -1);
-squad.show(60, 200, 0, 0);
+if (!q.has('classic')) await loadTroops();
+const look = troops();
+const count = Number(q.get('n') ?? 60);
+const squad = new Crowd(look.squad.geometry, look.squad.material(UNIFORMS[mapIndex] ?? UNIFORMS[0]), 6000, 5.5, -1);
+// At most 1100 drawn, like the game on high quality.
+squad.setGeometry(look.squad.geometry, look.squad.far);
+squad.show(count, 1100, 0, 0);
 renderer.scene.add(squad.group);
+const enemyCount = Number(q.get('enemies') ?? 0);
+const horde = new Crowd(look.enemy.geometry, look.enemy.material({ cloth: '#2a2626', ...map.enemy }), 6000, 13, 1);
+horde.group.position.z = -9;
+horde.setGeometry(look.enemy.geometry, look.enemy.far);
+horde.show(enemyCount, 1100, 0, 0);
+renderer.scene.add(horde.group);
 
 let boss: ReturnType<typeof buildBoss> | null = null;
 let spec: ReturnType<typeof bossFor> | null = null;
@@ -58,6 +73,7 @@ function frame(now: number): void {
   map.scroll(time * 9);
   map.update?.(time);
   squad.update(dt, 0);
+  horde.update(dt, 0);
   if (boss && spec) {
     const ids = spec.patterns.map((p) => p.id);
     const k = Math.floor(time / 2.5);
@@ -79,11 +95,20 @@ function frame(now: number): void {
     const z = boss.group.position.z;
     renderer.camera.position.set(Math.sin(a) * 22, 9, z + Math.cos(a) * 22);
     renderer.camera.lookAt(0, 3, z);
+  } else if (q.has('close') || q.has('cam')) {
+    // &cam=x,y,z,tx,ty,tz places the camera freely.
+    const c = (q.get('cam') ?? '2.6,3.2,7.5,0,0.9,1.2').split(',').map(Number);
+    renderer.camera.position.set(c[0], c[1], c[2]);
+    renderer.camera.lookAt(c[3], c[4], c[5]);
   } else {
     renderer.follow(0, squad.depth, boss?.group && spec?.kind === 'map' ? 1.15 : 1, 1, true);
   }
+  const info = renderer.gl.info;
+  info.autoReset = false;
+  info.reset();
   renderer.render();
-  (window as unknown as { __ready: boolean }).__ready = true;
+  // Draw calls and triangles over all passes of the last frame, for comparisons.
+  Object.assign(window, { __ready: true, __info: { ...info.render } });
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

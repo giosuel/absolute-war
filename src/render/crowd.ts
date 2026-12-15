@@ -21,6 +21,8 @@ const MIN_SPACING = 0.44;
 const MAX_DEPTH = 18;
 /** Up to this many soldiers, one is drawn per soldier; past it, the drawn crowd grows slower. */
 const EXACT = 120;
+/** Crowds drawing more soldiers than this use the coarse geometry; they're small on screen then. */
+const FAR_FROM = 220;
 
 /** How many soldiers to draw for a true count of n: exact when small, sublinear when huge. */
 export function drawnCount(n: number): number {
@@ -33,9 +35,13 @@ const GROW = 5;
 const DIE = 2.6;
 
 export class Crowd {
+  /** Past this many drawn soldiers the crowd switches to the coarse geometry. */
+  farFrom = FAR_FROM;
   readonly group = new THREE.Group();
   readonly mesh: THREE.InstancedMesh;
   private shadow: THREE.Mesh;
+  private near: THREE.BufferGeometry;
+  private far: THREE.BufferGeometry;
 
   // Per soldier: position, velocity, own idea of the squad's x, spot, scale and dying progress.
   private px: Float32Array;
@@ -62,6 +68,7 @@ export class Crowd {
     public maxWidth: number,
     facing: 1 | -1,
   ) {
+    this.near = this.far = geometry;
     this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     // Instances spread far beyond the base geometry's bounds, so culling per mesh would be wrong.
@@ -91,13 +98,23 @@ export class Crowd {
     this.group.add(this.shadow, this.mesh);
   }
 
+  /** Sets the soldier's geometry, and a coarser one (same material) for big crowds. */
+  setGeometry(near: THREE.BufferGeometry, far = near): void {
+    this.near = near;
+    this.far = far;
+    this.mesh.geometry = this.alive > this.farFrom ? far : near;
+  }
+
   /**
    * Sets how many soldiers to show. New ones burst out of (`fromX`, `fromZ`) in crowd space;
    * surplus ones fall.
    */
   show(n: number, cap: number, fromX = 0, fromZ = 0): void {
     const target = Math.max(0, Math.min(drawnCount(n), cap, this.capacity));
-    if (target === this.alive) return;
+    if (target === this.alive) {
+      this.pickDetail(target);
+      return;
+    }
     if (target < this.alive) {
       for (let i = target; i < this.alive; i++) this.dying[i] = Math.max(this.dying[i], 1e-3);
     } else {
@@ -119,7 +136,14 @@ export class Crowd {
     }
     this.alive = target;
     this.used = Math.max(this.used, target);
+    this.pickDetail(target);
     this.layout();
+  }
+
+  /** With a little hysteresis, so a crowd hovering at the threshold doesn't flicker. */
+  private pickDetail(target: number): void {
+    if (target > this.farFrom * 1.1) this.mesh.geometry = this.far;
+    else if (target < this.farFrom * 0.9) this.mesh.geometry = this.near;
   }
 
   /** Lays out the spots of the blob for the current number of soldiers. */
