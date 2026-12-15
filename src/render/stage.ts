@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as B from '../game/balance';
 import type { Level } from '../game/level';
-import { footprint, type GameEvent, type GameState, type RHorde, type RObject, type Adds } from '../game/sim';
+import { aimColumns, bossColumnReach, fireColumns, footprint, type GameEvent, type GameState, type RHorde, type RObject, type Adds } from '../game/sim';
 import { format } from '../core/num';
 import { Bullets } from './bullets';
 import { Crowd, drawnCount } from './crowd';
@@ -190,7 +190,9 @@ export class Stage {
     this.squad.update(dt, g.squad.x);
     this.muzzles.position.x = g.squad.x;
     this.bolts.layout(Math.min(this.options.boltCap, Math.ceil(g.squad.n)), footprint(g.squad.n));
-    this.bolts.setRange(this.fireRange(g));
+    const cols = fireColumns(g.squad);
+    const reach = g.boss && g.phase === 'boss' ? bossColumnReach(g) : aimColumns(g).map((t) => t.ahead);
+    this.bolts.setRanges(reach, cols.left - g.squad.x, cols.width);
     this.label(this.squad, 'count squad', new THREE.Vector3(g.squad.x, 2.7, 0), g.squad.n > 0 ? format(g.squad.n) : '');
 
     this.syncObjects(g, dt);
@@ -198,17 +200,6 @@ export class Stage {
     this.drawEnemies(dt);
     this.syncDecals(g);
     this.effects.update(dt, scroll);
-  }
-
-  private fireRange(g: GameState): number {
-    let r = B.FIRE_RANGE;
-    for (const o of g.objects) {
-      if (o.done) continue;
-      const ahead = o.d - g.dist;
-      if (ahead >= 0 && ahead < r && o.kind !== 'artillery' && o.kind !== 'turret') r = ahead;
-    }
-    if (g.boss && !g.boss.dead) r = Math.min(r, g.boss.ahead);
-    return Math.max(1, r);
   }
 
   private syncObjects(g: GameState, dt: number): void {

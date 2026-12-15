@@ -175,23 +175,19 @@ function addObject(c: Ctx, d: number, index: number): number {
 const STREAM_DRIFT = B.STREAM_WAKE * (B.STREAM_SPEED / (B.RUN_SPEED + B.STREAM_SPEED));
 
 /**
- * The enemy stream down the middle lane, in bursts, sized against the squad expected at each
- * point. It leaves the squad a quiet moment around each wall: clear the burst, then go for it.
+ * The enemy stream down the middle lane: one group after another for the whole level, sized
+ * against the squad expected at each point.
  */
 function addStream(c: Ctx, marks: [number, number][]): void {
   let k = 0;
   let z = 36;
-  let burst = int(c, 3, 6);
   while (z < c.length - 4) {
     while (k + 1 < marks.length && marks[k + 1][0] <= z) k++;
     const est = marks[k][1];
-    // Where this group meets the squad.
+    // Where this group meets the squad. The stream never stops, except where a gate pair spans
+    // the whole road: there it leaves a gap, so the gates can be read.
     const meet = z - STREAM_DRIFT;
-    // Gate pairs span the whole road: leave the stream a gap around them, and around the stretch
-    // where the squad shoots at a wall.
-    const quiet =
-      c.gates.some((g) => Math.abs(g - meet) < 12) || c.walls.some((w) => meet > w - B.FIRE_RANGE * 0.6 && meet < w + 4);
-    if (!quiet) {
+    if (!c.gates.some((g) => Math.abs(g - meet) < 12)) {
       const count = Math.max(3, Math.round(est * between(c, 0.07, 0.12) * (1 + 0.8 * c.hard)));
       c.objects.push({
         kind: 'horde',
@@ -204,10 +200,6 @@ function addStream(c: Ctx, marks: [number, number][]): void {
       });
     }
     z += between(c, 9, 13);
-    if (--burst <= 0) {
-      z += between(c, 20, 32); // a breather between bursts
-      burst = int(c, 3, 6);
-    }
   }
 }
 

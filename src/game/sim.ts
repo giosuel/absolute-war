@@ -492,18 +492,30 @@ function targetRange(o: RObject, g: GameState): [number, number] | null {
   }
 }
 
-/** Splits the squad's fire into columns; each column hits the nearest thing in front of it. */
-function fireAtObjects(g: GameState, dt: number): void {
-  const s = g.squad;
+/** What one fire column aims at: an object (or one of a gate pair's panels), or nothing. */
+export interface ColumnTarget {
+  object: RObject | null;
+  panel: Panel | null;
+  /** Distance ahead of the squad, or FIRE_RANGE when the column has nothing to hit. */
+  ahead: number;
+}
+
+/** The squad's fire columns: where the leftmost starts and how wide each is, in world x. */
+export function fireColumns(s: Squad): { left: number; width: number } {
   const w = footprint(s.n);
   const r = reach(s.weapon);
-  const left = s.x - w / 2 - r;
-  const colW = (w + 2 * r) / B.FIRE_COLUMNS;
-  const dps = (s.n * B.DAMAGE_PER_SOLDIER * damageMultiplier(s.weapon) * g.skill) / B.FIRE_COLUMNS;
-  const hits = (hitRate(s.weapon) * g.skill * dt) / B.FIRE_COLUMNS;
+  return { left: s.x - w / 2 - r, width: (w + 2 * r) / B.FIRE_COLUMNS };
+}
 
+/**
+ * Splits the squad's fire into columns; each column aims at the nearest thing in front of it.
+ * The renderer draws the bolts from the same answer, so what you see is what gets hit.
+ */
+export function aimColumns(g: GameState): ColumnTarget[] {
+  const { left, width } = fireColumns(g.squad);
+  const out: ColumnTarget[] = [];
   for (let c = 0; c < B.FIRE_COLUMNS; c++) {
-    const cx = left + (c + 0.5) * colW;
+    const cx = left + (c + 0.5) * width;
     let best: RObject | null = null;
     let bestPanel: Panel | null = null;
     let bestD = Infinity;
@@ -527,12 +539,18 @@ function fireAtObjects(g: GameState, dt: number): void {
         bestD = o.d;
       }
     }
-    if (!best) continue;
-    if (bestPanel) {
-      shootPanel(bestPanel, hits);
-      continue;
-    }
-    hitObject(g, best, dps * dt, hits);
+    out.push({ object: best, panel: bestPanel, ahead: best ? Math.max(0, bestD - g.dist) : B.FIRE_RANGE });
+  }
+  return out;
+}
+
+function fireAtObjects(g: GameState, dt: number): void {
+  const s = g.squad;
+  const dps = (s.n * B.DAMAGE_PER_SOLDIER * damageMultiplier(s.weapon) * g.skill) / B.FIRE_COLUMNS;
+  const hits = (hitRate(s.weapon) * g.skill * dt) / B.FIRE_COLUMNS;
+  for (const t of aimColumns(g)) {
+    if (t.panel) shootPanel(t.panel, hits);
+    else if (t.object) hitObject(g, t.object, dps * dt, hits);
   }
 }
 
@@ -664,6 +682,21 @@ function bossDown(g: GameState, clean: boolean): void {
   g.events.push({ type: 'boss', what: 'down' });
   g.phase = 'won';
   g.events.push({ type: 'end', won: true });
+}
+
+/** How far each fire column's bolts fly during a boss fight: to an add, to the boss, or out. */
+export function bossColumnReach(g: GameState): number[] {
+  const b = g.boss!;
+  const { left, width } = fireColumns(g.squad);
+  const out: number[] = [];
+  for (let c = 0; c < B.FIRE_COLUMNS; c++) {
+    const cx = left + (c + 0.5) * width;
+    const add = b.adds.find((a) => a.count > 0 && cx >= a.x0 && cx <= a.x1 && a.ahead <= B.FIRE_RANGE);
+    if (add) out.push(add.ahead);
+    else if (!b.dead && Math.abs(cx - b.cx) <= b.spec.halfWidth) out.push(Math.min(B.FIRE_RANGE, b.ahead));
+    else out.push(B.FIRE_RANGE);
+  }
+  return out;
 }
 
 function fireAtBoss(g: GameState, dt: number): void {
